@@ -18,8 +18,10 @@ public sealed class LessonEvaluatorTests
     {
         var baseline = new SaveSnapshot();
         baseline.Inventory["Hay"] = baselineHay;
+        baseline.InventoryRecognized = true;
         var current = new SaveSnapshot();
         current.Inventory["Hay"] = currentHay;
+        current.InventoryRecognized = true;
 
         var report = new CodeReport();
         var file = new CodeFileReport { FileName = "main.py", Text = code };
@@ -53,6 +55,20 @@ public sealed class LessonEvaluatorTests
 
         Assert.False(result.Complete);
         Assert.False(result.Goals.Single(g => g.Id == "state-hay").Satisfied);
+    }
+
+    [Fact]
+    public void UnrecognizedInventoryCannotCompleteAStateGoal()
+    {
+        var lesson = LessonCatalog.Get(1)!;
+        var context = Context(0, 500, "harvest()\n");
+        context.Baseline.InventoryRecognized = false;
+        context.Current.InventoryRecognized = true;
+
+        var result = _evaluator.Evaluate(lesson, context);
+
+        Assert.False(result.Complete);
+        Assert.Contains("unavailable", result.Goals.Single(g => g.Id == "state-hay").Detail);
     }
 
     [Fact]

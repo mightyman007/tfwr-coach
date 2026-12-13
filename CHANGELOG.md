@@ -11,3 +11,14 @@
   - `save.json` top-level schema keys.
 - “Copy diagnostics” copies a short report to the clipboard.
 - Read-only: no Harmony patches, no game-state changes, no code execution.
+
+### Review fixes
+
+- Legacy `Input` polling is guarded; an IMGUI keydown fallback keeps `F8` working if the new Input System is active.
+- Missing/unrecognized inventory no longer counts as “0 baseline”; state goals show “state unavailable” instead of completing from pre-existing resources.
+- Progress writes use an atomic replace with a rolling `.bak`; corrupt files are preserved and recovered from the backup.
+- `save.json` parsing never throws; invalid or mid-write files return a partial snapshot with warnings.
+- Inventory/unlock discovery now walks nested objects and supports list-based schemas.
+- Code scanner no longer treats indexing as a list literal, function definitions as calls, or an unclosed quote as swallowing the rest of the file; unreadable `.py` files are skipped with a warning.
+- Re-activating a completed lesson preserves it; `ReplayLesson` is the explicit reset path.
+- Corrected the BepInEx config path, removed the editable path field, cached styles, and persisted the overlay position.

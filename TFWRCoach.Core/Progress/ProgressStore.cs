@@ -74,6 +74,8 @@ namespace TFWRCoach.Core.Progress
             _document = Load();
         }
 
+        public string? LoadWarning { get; private set; }
+
         public ProgressDocument Document
         {
             get
@@ -114,24 +116,30 @@ namespace TFWRCoach.Core.Progress
             string saveName,
             int lessonId,
             SaveSnapshot baseline,
-            string baselineCodeHash)
+            string baselineCodeHash,
+            bool force = false)
         {
             lock (_gate)
             {
                 var save = GetSave(savePath, saveName);
-                if (!save.Lessons.TryGetValue(lessonId, out var state) || state.Completed)
+                if (save.Lessons.TryGetValue(lessonId, out var existing))
                 {
-                    state = new LessonProgressState
+                    if (existing.Completed && !force)
                     {
-                        ActivatedAt = DateTimeOffset.UtcNow
-                    };
-                    save.Lessons[lessonId] = state;
+                        return existing;
+                    }
+
+                    if (force)
+                    {
+                        save.Lessons.Remove(lessonId);
+                    }
                 }
 
-                if (state.ActivatedAt == null)
+                var state = new LessonProgressState
                 {
-                    state.ActivatedAt = DateTimeOffset.UtcNow;
-                }
+                    ActivatedAt = DateTimeOffset.UtcNow
+                };
+                save.Lessons[lessonId] = state;
 
                 state.BaselineInventory = new Dictionary<string, double>(
                     baseline.Inventory, StringComparer.OrdinalIgnoreCase);
@@ -143,6 +151,21 @@ namespace TFWRCoach.Core.Progress
                 state.BaselineDroneY = baseline.DroneY;
                 Save();
                 return state;
+            }
+        }
+
+        public LessonProgressState ReplayLesson(
+            string savePath,
+            string saveName,
+            int lessonId,
+            SaveSnapshot baseline,
+            string baselineCodeHash)
+        {
+            lock (_gate)
+            {
+                var save = GetSave(savePath, saveName);
+                save.Lessons.Remove(lessonId);
+                return ActivateLesson(savePath, saveName, lessonId, baseline, baselineCodeHash, force: true);
             }
         }
 
@@ -194,31 +217,111 @@ namespace TFWRCoach.Core.Progress
 
                 var json = JsonConvert.SerializeObject(_document, Formatting.Indented);
                 var temp = _path + ".tmp";
+                var backup = _path + ".bak";
                 File.WriteAllText(temp, json, Encoding.UTF8);
+
                 if (File.Exists(_path))
                 {
-                    File.Delete(_path);
+                    try
+                    {
+                        File.Replace(temp, _path, backup, ignoreMetadataErrors: true);
+                        CopyLatestToBackup(backup);
+                        return;
+                    }
+                    catch
+                    {
+                        try
+                        {
+                            File.Copy(_path, backup, overwrite: true);
+                        }
+                        catch
+                        {
+                            // A backup failure must not prevent the new progress from landing.
+                        }
+
+                        try
+                        {
+                            File.Delete(_path);
+                        }
+                        catch
+                        {
+                            // Fall through to the move attempt; it will report the real error.
+                        }
+                    }
                 }
 
                 File.Move(temp, _path);
+                CopyLatestToBackup(backup);
+            }
+        }
+
+        private void CopyLatestToBackup(string backup)
+        {
+            try
+            {
+                File.Copy(_path, backup, overwrite: true);
+            }
+            catch
+            {
+                // The primary file is valid; a missing backup is a degraded but safe state.
             }
         }
 
         private ProgressDocument Load()
         {
+            if (TryLoad(_path, out var document))
+            {
+                return document;
+            }
+
+            var backup = _path + ".bak";
+            var mainInvalid = File.Exists(_path);
+            if (mainInvalid)
+            {
+                try
+                {
+                    var corrupt = _path + ".corrupt-" + DateTime.UtcNow.ToString("yyyyMMddHHmmss");
+                    File.Move(_path, corrupt);
+                    LoadWarning = "progress.json was unreadable; preserved as " + Path.GetFileName(corrupt) + ".";
+                }
+                catch
+                {
+                    LoadWarning = "progress.json was unreadable and could not be preserved.";
+                }
+            }
+
+            if (TryLoad(backup, out document))
+            {
+                LoadWarning = (LoadWarning == null ? "" : LoadWarning + " ") + "Recovered progress from progress.json.bak.";
+                return document;
+            }
+
+            return new ProgressDocument();
+        }
+
+        private static bool TryLoad(string path, out ProgressDocument document)
+        {
+            document = new ProgressDocument();
             try
             {
-                if (!File.Exists(_path))
+                if (!File.Exists(path))
                 {
-                    return new ProgressDocument();
+                    return false;
                 }
 
-                var json = File.ReadAllText(_path);
-                return JsonConvert.DeserializeObject<ProgressDocument>(json) ?? new ProgressDocument();
+                var json = File.ReadAllText(path);
+                var parsed = JsonConvert.DeserializeObject<ProgressDocument>(json);
+                if (parsed == null || parsed.Saves == null)
+                {
+                    return false;
+                }
+
+                document = parsed;
+                return true;
             }
             catch
             {
-                return new ProgressDocument();
+                return false;
             }
         }
 

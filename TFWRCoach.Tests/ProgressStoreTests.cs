@@ -71,4 +71,84 @@ public sealed class ProgressStoreTests
         Assert.Equal(a, b);
         Assert.NotEqual(a, c);
     }
+
+    [Fact]
+    public void ReactivatingACompletedLessonDoesNotWipeIt()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            var baseline = new SaveSnapshot();
+            baseline.Inventory["Hay"] = 5;
+            store.ActivateLesson("/saves/A", "A", 1, baseline, "hash");
+            store.CompleteLesson("/saves/A", "A", 1);
+
+            var changed = new SaveSnapshot();
+            changed.Inventory["Hay"] = 999;
+            store.ActivateLesson("/saves/A", "A", 1, changed, "new-hash");
+
+            var state = store.GetLesson("/saves/A", "A", 1)!;
+            Assert.True(state.Completed);
+            Assert.Equal(5, state.ToBaselineSnapshot("/saves/A", "A").Item("Hay"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ReplayClearsCompletionAndRefreshesBaseline()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            store.ActivateLesson("/saves/A", "A", 1, new SaveSnapshot(), "hash");
+            store.CompleteLesson("/saves/A", "A", 1);
+
+            var refreshed = new SaveSnapshot();
+            refreshed.Inventory["Hay"] = 42;
+            var state = store.ReplayLesson("/saves/A", "A", 1, refreshed, "new-hash");
+
+            Assert.False(state.Completed);
+            Assert.Equal(42, state.ToBaselineSnapshot("/saves/A", "A").Item("Hay"));
+            Assert.Equal("new-hash", state.BaselineCodeHash);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void CorruptProgressRecoversFromBackup()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            store.ActivateLesson("/saves/A", "A", 1, new SaveSnapshot(), "hash");
+            store.CompleteLesson("/saves/A", "A", 1);
+            Assert.True(File.Exists(path + ".bak"));
+
+            File.WriteAllText(path, "{corrupt");
+            var reloaded = new ProgressStore(path);
+
+            Assert.True(reloaded.GetLesson("/saves/A", "A", 1)!.Completed);
+            Assert.NotNull(reloaded.LoadWarning);
+            Assert.Contains("Recovered", reloaded.LoadWarning);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

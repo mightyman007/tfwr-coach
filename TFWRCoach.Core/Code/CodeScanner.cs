@@ -37,6 +37,7 @@ namespace TFWRCoach.Core.Code
     public sealed class CodeReport
     {
         public List<CodeFileReport> Files { get; } = new List<CodeFileReport>();
+        public List<string> Warnings { get; } = new List<string>();
         public string CombinedHash { get; set; } = "";
 
         public IEnumerable<CodeToken> AllTokens =>
@@ -51,14 +52,14 @@ namespace TFWRCoach.Core.Code
         {
             foreach (var file in Files)
             {
-                var tokens = file.Tokens.Where(t => t.Kind != CodeTokenKind.Comment &&
-                                                    t.Kind != CodeTokenKind.Newline).ToList();
+                var tokens = Significant(file);
                 for (var i = 0; i < tokens.Count - 1; i++)
                 {
                     if (tokens[i].Kind == CodeTokenKind.Identifier &&
                         string.Equals(tokens[i].Text, name, StringComparison.Ordinal) &&
                         tokens[i + 1].Kind == CodeTokenKind.Punctuation &&
-                        tokens[i + 1].Text == "(")
+                        tokens[i + 1].Text == "(" &&
+                        !IsDefinitionName(tokens, i))
                     {
                         return true;
                     }
@@ -70,7 +71,36 @@ namespace TFWRCoach.Core.Code
 
         public bool HasListLiteral()
         {
-            return AllTokens.Any(t => t.Kind == CodeTokenKind.Punctuation && t.Text == "[");
+            foreach (var file in Files)
+            {
+                var tokens = Significant(file);
+                for (var i = 0; i < tokens.Count; i++)
+                {
+                    if (tokens[i].Kind != CodeTokenKind.Punctuation || tokens[i].Text != "[")
+                    {
+                        continue;
+                    }
+
+                    if (i == 0)
+                    {
+                        return true;
+                    }
+
+                    var previous = tokens[i - 1];
+                    var isIndexing = previous.Kind == CodeTokenKind.Identifier ||
+                                     previous.Kind == CodeTokenKind.Number ||
+                                     previous.Kind == CodeTokenKind.String ||
+                                     previous.Text == ")" ||
+                                     previous.Text == "]" ||
+                                     previous.Text == "}";
+                    if (!isIndexing)
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
 
         public bool HasDictLiteral()
@@ -92,19 +122,33 @@ namespace TFWRCoach.Core.Code
         {
             foreach (var file in Files)
             {
-                var tokens = file.Tokens.Where(t => t.Kind != CodeTokenKind.Comment &&
-                                                    t.Kind != CodeTokenKind.Newline).ToList();
+                var tokens = Significant(file);
                 for (var i = 0; i < tokens.Count - 1; i++)
                 {
                     if (tokens[i].Kind == CodeTokenKind.Identifier &&
                         string.Equals(tokens[i].Text, name, StringComparison.Ordinal) &&
                         tokens[i + 1].Kind == CodeTokenKind.Punctuation &&
-                        tokens[i + 1].Text == "(")
+                        tokens[i + 1].Text == "(" &&
+                        !IsDefinitionName(tokens, i))
                     {
                         yield return (file.FileName, tokens[i].Line, tokens[i].Text);
                     }
                 }
             }
+        }
+
+        private static List<CodeToken> Significant(CodeFileReport file)
+        {
+            return file.Tokens
+                .Where(t => t.Kind != CodeTokenKind.Comment && t.Kind != CodeTokenKind.Newline)
+                .ToList();
+        }
+
+        private static bool IsDefinitionName(List<CodeToken> tokens, int index)
+        {
+            return index > 0 &&
+                   tokens[index - 1].Kind == CodeTokenKind.Identifier &&
+                   string.Equals(tokens[index - 1].Text, "def", StringComparison.Ordinal);
         }
     }
 
@@ -125,7 +169,17 @@ namespace TFWRCoach.Core.Code
 
             foreach (var file in files)
             {
-                var text = System.IO.File.ReadAllText(file);
+                string text;
+                try
+                {
+                    text = System.IO.File.ReadAllText(file);
+                }
+                catch (Exception ex)
+                {
+                    report.Warnings.Add("Could not read " + System.IO.Path.GetFileName(file) + ": " + ex.GetType().Name);
+                    continue;
+                }
+
                 var fileReport = new CodeFileReport
                 {
                     Path = file,
@@ -251,6 +305,11 @@ namespace TFWRCoach.Core.Code
 
                         if (source[i] == '\n')
                         {
+                            if (!triple)
+                            {
+                                break;
+                            }
+
                             line++;
                             column = 1;
                             i++;

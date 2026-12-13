@@ -81,4 +81,38 @@ public sealed class CodeScannerTests
         Assert.False(report.HasKeyword("while"));
         Assert.True(report.HasCall("do_a_flip"));
     }
+
+    [Fact]
+    public void IndexingIsNotAListLiteral()
+    {
+        var report = new CodeReport();
+        var file = new CodeFileReport { FileName = "main.py", Text = "" };
+        file.Tokens.AddRange(CodeScanner.Tokenize("value = crops[0]\n"));
+        report.Files.Add(file);
+
+        Assert.False(report.HasListLiteral());
+    }
+
+    [Fact]
+    public void FunctionDefinitionIsNotACall()
+    {
+        var report = new CodeReport();
+        var file = new CodeFileReport { FileName = "main.py", Text = "" };
+        file.Tokens.AddRange(CodeScanner.Tokenize("def harvest():\n    pass\nharvest()\n"));
+        report.Files.Add(file);
+
+        Assert.True(report.HasCall("harvest"));
+        Assert.Single(report.FindCallSites("harvest"));
+    }
+
+    [Fact]
+    public void UnclosedSingleQuoteDoesNotSwallowFollowingLines()
+    {
+        var report = new CodeReport();
+        var file = new CodeFileReport { FileName = "main.py", Text = "" };
+        file.Tokens.AddRange(CodeScanner.Tokenize("message = 'oops\nharvest()\n"));
+        report.Files.Add(file);
+
+        Assert.True(report.HasCall("harvest"));
+    }
 }

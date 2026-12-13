@@ -34,8 +34,16 @@ namespace TFWRCoach.Core.Save
         public List<TileSnapshot> Tiles { get; } = new List<TileSnapshot>();
         public List<string> Warnings { get; } = new List<string>();
         public JObject? Raw { get; set; }
+        public bool InventoryRecognized { get; set; }
+        public bool UnlocksRecognized { get; set; }
+        public string? ParseError { get; set; }
 
-        public bool IsPartial => Raw == null || Warnings.Count > 0;
+        public bool IsPartial => Raw == null || ParseError != null || Warnings.Count > 0;
+
+        public bool HasItem(string name)
+        {
+            return Inventory.ContainsKey(Normalize(name));
+        }
 
         public double Item(string name)
         {

@@ -64,9 +64,45 @@ public sealed class SaveParserTests
     }
 
     [Fact]
-    public void InvalidJsonThrowsSaveParseException()
+    public void InvalidJsonReturnsPartialSnapshot()
     {
-        Assert.Throws<SaveParseException>(() => _parser.Parse("{not json", "/tmp/save.json", "Bad"));
+        var snapshot = _parser.Parse("{not json", "/tmp/save.json", "Bad");
+
+        Assert.True(snapshot.IsPartial);
+        Assert.NotNull(snapshot.ParseError);
+        Assert.Contains(snapshot.Warnings, w => w.Contains("not valid JSON", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void ParsesListInventoryAndDeepNestedUnlocks()
+    {
+        const string json = """
+        {
+          "save": {
+            "player": {
+              "inventory": [
+                { "name": "Hay", "amount": 9 },
+                { "name": "Items.Wood", "count": 3 }
+              ]
+            },
+            "progress": {
+              "unlocks": [
+                "Loops",
+                { "name": "Plant", "level": 2 }
+              ]
+            }
+          }
+        }
+        """;
+
+        var snapshot = _parser.Parse(json, "/tmp/save.json", "Nested");
+
+        Assert.True(snapshot.InventoryRecognized);
+        Assert.True(snapshot.UnlocksRecognized);
+        Assert.Equal(9, snapshot.Item("Hay"));
+        Assert.Equal(3, snapshot.Item("Wood"));
+        Assert.Equal(1, snapshot.Unlock("Loops"));
+        Assert.Equal(2, snapshot.Unlock("Plant"));
     }
 
     [Fact]

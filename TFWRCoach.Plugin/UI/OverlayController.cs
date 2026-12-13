@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Text;
 using BepInEx.Logging;
 using UnityEngine;
@@ -13,8 +12,11 @@ namespace TFWRCoach.Plugin
         private SaveDiscovery _discovery = new SaveDiscovery();
         private ManualLogSource? _log;
         private bool _visible;
+        private bool _inputWarningLogged;
         private Rect _windowRect = new Rect(40, 40, 520, 340);
         private string _status = "";
+        private GUIStyle? _titleStyle;
+        private GUIStyle? _smallStyle;
 
         public void Initialize(CoachConfig config, SaveDiscovery discovery, ManualLogSource log)
         {
@@ -22,6 +24,11 @@ namespace TFWRCoach.Plugin
             _discovery = discovery;
             _log = log;
             _visible = config.ShowOnStart.Value;
+            _windowRect = new Rect(
+                Mathf.Max(0f, config.WindowX.Value),
+                Mathf.Max(0f, config.WindowY.Value),
+                _windowRect.width,
+                _windowRect.height);
             _status = "Loaded. F8 toggles the coach.";
         }
 
@@ -32,15 +39,60 @@ namespace TFWRCoach.Plugin
                 return;
             }
 
-            if (Input.GetKeyDown(_config.ToggleKey.Value))
+            try
             {
-                _visible = !_visible;
+                if (Input.GetKeyDown(_config.ToggleKey.Value))
+                {
+                    _visible = !_visible;
+                }
+            }
+            catch (Exception ex)
+            {
+                if (!_inputWarningLogged)
+                {
+                    _inputWarningLogged = true;
+                    _log?.LogWarning("Legacy Input is unavailable; relying on the IMGUI key fallback. " + ex.GetType().Name);
+                }
+            }
+        }
+
+        private void OnDestroy()
+        {
+            if (_config == null)
+            {
+                return;
+            }
+
+            try
+            {
+                _config.WindowX.Value = _windowRect.x;
+                _config.WindowY.Value = _windowRect.y;
+            }
+            catch
+            {
+                // Config persistence must never crash shutdown.
             }
         }
 
         private void OnGUI()
         {
-            if (!_visible || _config == null)
+            if (_config == null)
+            {
+                return;
+            }
+
+            // IMGUI fallback for games that disable the legacy Input module.
+            var current = Event.current;
+            if (current != null &&
+                current.type == EventType.KeyDown &&
+                current.keyCode == _config.ToggleKey.Value)
+            {
+                _visible = !_visible;
+                current.Use();
+                return;
+            }
+
+            if (!_visible)
             {
                 return;
             }
@@ -65,33 +117,39 @@ namespace TFWRCoach.Plugin
 
         private void DrawWindow(int id)
         {
-            var title = new GUIStyle(GUI.skin.label)
+            _titleStyle ??= new GUIStyle(GUI.skin.label)
             {
                 fontSize = 14,
                 fontStyle = FontStyle.Bold
             };
-            var small = new GUIStyle(GUI.skin.label) { fontSize = 11, wordWrap = true };
+            _smallStyle ??= new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 11,
+                wordWrap = true
+            };
 
-            GUILayout.Label("Read-only overlay discovery build", title);
-            GUILayout.Label("F8 toggles · drag the title bar to move", small);
+            GUILayout.Label("Read-only overlay discovery build", _titleStyle);
+            GUILayout.Label("F8 toggles · drag the title bar to move", _smallStyle);
             GUILayout.Space(4);
 
-            GUILayout.Label("persistentDataPath:", small);
-            GUILayout.TextField(_discovery.PersistentDataPath, small);
+            GUILayout.Label("persistentDataPath:", _smallStyle);
+            GUILayout.Label(string.IsNullOrEmpty(_discovery.PersistentDataPath)
+                ? "(not available)"
+                : _discovery.PersistentDataPath, _smallStyle);
 
-            GUILayout.Label("Saves found: " + _discovery.Saves.Count, small);
+            GUILayout.Label("Saves found: " + _discovery.Saves.Count, _smallStyle);
             if (_discovery.Active != null)
             {
-                GUILayout.Label("Active save: " + _discovery.Active.Name, small);
-                GUILayout.Label("Code files: " + _discovery.Active.CodeFiles.Count, small);
+                GUILayout.Label("Active save: " + _discovery.Active.Name, _smallStyle);
+                GUILayout.Label("Code files: " + _discovery.Active.CodeFiles.Count, _smallStyle);
             }
 
             if (!string.IsNullOrEmpty(_discovery.Error))
             {
-                GUILayout.Label("Error: " + _discovery.Error, small);
+                GUILayout.Label("Error: " + _discovery.Error, _smallStyle);
             }
 
-            GUILayout.Label("Schema keys: " + string.Join(", ", _discovery.SchemaKeys), small);
+            GUILayout.Label("Schema keys: " + string.Join(", ", _discovery.SchemaKeys), _smallStyle);
             GUILayout.Space(4);
 
             GUILayout.BeginHorizontal();
@@ -115,7 +173,7 @@ namespace TFWRCoach.Plugin
 
             GUILayout.EndHorizontal();
 
-            GUILayout.Label(_status, small);
+            GUILayout.Label(_status, _smallStyle);
             GUI.DragWindow(new Rect(0, 0, 10000, 24));
         }
 

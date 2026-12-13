@@ -63,7 +63,7 @@ scripts/            release packaging
 ## Safety
 
 - Read-only: no Harmony patches, no game-state changes, no code execution, no automation.
-- Writes only `BepInEx/config/TFWRCoach/*` and its own log/config files.
+- Writes only `BepInEx/config/mightyman007.tfwrcoach.cfg` and its own log/config files.
 - If the save schema changes, the overlay degrades to code/text checks and reports what it could not read.
 
 ## License

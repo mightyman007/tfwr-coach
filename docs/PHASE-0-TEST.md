@@ -55,3 +55,7 @@ If those lines are missing, BepInEx did not load the plugin; include the full lo
 - This build uses Unity 2021.3.33 reference modules because the game's `Managed/` folder was not yet available. If the game's Unity 6 runtime rejects a reference, the log/screenshot will show it; Phase 1 will rebuild against the real assemblies.
 - The Phase 0 overlay is diagnostic, not the final lesson UI. It is intentionally small and IMGUI-based.
 - The game cannot be launched in the build environment; all runtime behavior is verified on your machine.
+
+## Review-fix note
+
+The Phase 0 build was reviewed by Opus 5.5. The read-only behavior, parser, code scanner, goal baselines, and progress backup recovery were tightened. One behavior remains deliberately unproven until your test: because the diagnostic overlay uses IMGUI, a click on a button may also reach the game underneath. If you see that, note which button and what it clicked; Phase 1 will switch to a proper input-blocking overlay (uGUI) once the real `Managed/` assemblies are available.

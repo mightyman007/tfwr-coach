@@ -120,13 +120,26 @@ namespace TFWRCoach.Core.Lessons
 
         public override GoalResult Evaluate(LessonContext context)
         {
-            var delta = context.Current.ItemDelta(context.Baseline, _item);
+            if (!context.Baseline.InventoryRecognized || !context.Current.InventoryRecognized)
+            {
+                return new GoalResult
+                {
+                    Id = Id,
+                    Label = Label,
+                    Satisfied = false,
+                    Detail = "state unavailable (inventory not recognized)"
+                };
+            }
+
+            var baseline = context.Baseline.Item(_item);
+            var current = context.Current.Item(_item);
+            var delta = current - baseline;
             return new GoalResult
             {
                 Id = Id,
                 Label = Label,
                 Satisfied = delta >= _minDelta,
-                Detail = $"{_item}: +{delta:0.#} / need +{_minDelta:0.#}"
+                Detail = $"{_item}: +{delta:0.#} / need +{_minDelta:0.#} (now {current:0.#})"
             };
         }
     }

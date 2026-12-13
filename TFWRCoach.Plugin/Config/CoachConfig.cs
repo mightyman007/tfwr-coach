@@ -9,6 +9,8 @@ namespace TFWRCoach.Plugin
         public ConfigEntry<float> Scale { get; }
         public ConfigEntry<float> Opacity { get; }
         public ConfigEntry<bool> ShowOnStart { get; }
+        public ConfigEntry<float> WindowX { get; }
+        public ConfigEntry<float> WindowY { get; }
 
         public CoachConfig(ConfigFile config)
         {
@@ -16,6 +18,8 @@ namespace TFWRCoach.Plugin
             Scale = config.Bind("Overlay", "Scale", 1.0f, new ConfigDescription("Overlay scale.", new AcceptableValueRange<float>(0.75f, 1.5f)));
             Opacity = config.Bind("Overlay", "Opacity", 0.95f, new ConfigDescription("Overlay opacity.", new AcceptableValueRange<float>(0.7f, 1.0f)));
             ShowOnStart = config.Bind("Overlay", "ShowOnStart", true, "Show the overlay when the game starts.");
+            WindowX = config.Bind("Overlay", "WindowX", 40f, "Saved overlay X position.");
+            WindowY = config.Bind("Overlay", "WindowY", 40f, "Saved overlay Y position.");
         }
     }
 }
