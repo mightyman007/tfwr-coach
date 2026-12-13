@@ -1,0 +1,84 @@
+using System;
+using System.IO;
+using TFWRCoach.Core.Code;
+using Xunit;
+
+namespace TFWRCoach.Tests;
+
+public sealed class CodeScannerTests
+{
+    [Fact]
+    public void FindsKeywordsOutsideCommentsAndStrings()
+    {
+        var tokens = CodeScanner.Tokenize("""
+        # while this is a comment
+        message = "while in a string"
+        while True:
+            harvest()
+        """);
+        var report = new CodeReport();
+        var file = new CodeFileReport { FileName = "main.py", Text = "" };
+        file.Tokens.AddRange(tokens);
+        report.Files.Add(file);
+
+        Assert.True(report.HasKeyword("while"));
+        Assert.True(report.HasCall("harvest"));
+        Assert.Single(report.FindTokens(CodeTokenKind.Identifier, "while"));
+    }
+
+    [Fact]
+    public void DetectsCallsListsDictsAndModulo()
+    {
+        var report = new CodeReport();
+        var file = new CodeFileReport { FileName = "main.py", Text = "" };
+        file.Tokens.AddRange(CodeScanner.Tokenize("""
+        crops = [Entities.Carrot, Entities.Pumpkin]
+        lookup = {"a": 1}
+        value = (get_pos_x() + get_pos_y()) % 2
+        plant(Entities.Carrot)
+        """));
+        report.Files.Add(file);
+
+        Assert.True(report.HasListLiteral());
+        Assert.True(report.HasDictLiteral());
+        Assert.True(report.HasModulo());
+        Assert.True(report.HasCall("plant"));
+        Assert.True(report.HasCall("get_pos_x"));
+    }
+
+    [Fact]
+    public void ScansDirectoryAndHashesFiles()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-tests-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "main.py"), "while True:\n    harvest()\n");
+            File.WriteAllText(Path.Combine(dir, "helpers.py"), "def farm():\n    pass\n");
+
+            var report = new CodeScanner().ScanDirectory(dir);
+
+            Assert.Equal(2, report.Files.Count);
+            Assert.True(report.HasKeyword("while"));
+            Assert.True(report.HasKeyword("def"));
+            Assert.True(report.HasCall("harvest"));
+            Assert.False(string.IsNullOrWhiteSpace(report.CombinedHash));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void TripleQuotedStringDoesNotExposeKeywords()
+    {
+        var report = new CodeReport();
+        var file = new CodeFileReport { FileName = "main.py", Text = "" };
+        file.Tokens.AddRange(CodeScanner.Tokenize("text = \"\"\"\nwhile harvest\n\"\"\"\ndo_a_flip()\n"));
+        report.Files.Add(file);
+
+        Assert.False(report.HasKeyword("while"));
+        Assert.True(report.HasCall("do_a_flip"));
+    }
+}

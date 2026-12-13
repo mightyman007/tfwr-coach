@@ -1,0 +1,83 @@
+using System;
+using System.IO;
+using System.Linq;
+using TFWRCoach.Core.Save;
+using Xunit;
+
+namespace TFWRCoach.Tests;
+
+public sealed class SaveParserTests
+{
+    private readonly SaveParser _parser = new();
+
+    [Fact]
+    public void ParsesInventoryUnlocksWorldAndDrone()
+    {
+        const string json = """
+        {
+          "version": "1.0",
+          "worldSize": 5,
+          "player": { "x": 2, "y": 3 },
+          "inventory": {
+            "Items.Hay": 12,
+            "Wood": { "amount": 4 },
+            "Carrot": "7"
+          },
+          "unlocks": {
+            "Unlocks.Loops": 1,
+            "Plant": true,
+            "Senses": false
+          },
+          "tiles": [
+            { "x": 0, "y": 0, "ground": "Grassland", "entity": "Grass", "growth": 0.5 }
+          ]
+        }
+        """;
+
+        var snapshot = _parser.Parse(json, "/tmp/save.json", "FarmOne");
+
+        Assert.Equal("1.0", snapshot.SaveVersion);
+        Assert.Equal(5, snapshot.WorldSize);
+        Assert.Equal(2, snapshot.DroneX);
+        Assert.Equal(3, snapshot.DroneY);
+        Assert.Equal(12, snapshot.Item("Hay"));
+        Assert.Equal(4, snapshot.Item("Wood"));
+        Assert.Equal(7, snapshot.Item("Carrot"));
+        Assert.Equal(1, snapshot.Unlock("Loops"));
+        Assert.Equal(1, snapshot.Unlock("Plant"));
+        Assert.Equal(0, snapshot.Unlock("Senses"));
+        Assert.Single(snapshot.Tiles);
+        Assert.Equal("Grass", snapshot.Tiles[0].Entity);
+        Assert.False(snapshot.IsPartial);
+    }
+
+    [Fact]
+    public void MissingFieldsReturnPartialSnapshotWithWarnings()
+    {
+        var snapshot = _parser.Parse("""{"version":"1.0"}""", "/tmp/save.json", "Empty");
+
+        Assert.True(snapshot.IsPartial);
+        Assert.Contains(snapshot.Warnings, w => w.Contains("inventory", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(snapshot.Warnings, w => w.Contains("unlock", StringComparison.OrdinalIgnoreCase));
+        Assert.Equal(0, snapshot.Item("Hay"));
+        Assert.Equal(0, snapshot.Unlock("Loops"));
+    }
+
+    [Fact]
+    public void InvalidJsonThrowsSaveParseException()
+    {
+        Assert.Throws<SaveParseException>(() => _parser.Parse("{not json", "/tmp/save.json", "Bad"));
+    }
+
+    [Fact]
+    public void ItemDeltaUsesBaseline()
+    {
+        var baseline = new SaveSnapshot();
+        baseline.Inventory["Hay"] = 100;
+        var current = new SaveSnapshot();
+        current.Inventory["Hay"] = 110;
+
+        Assert.Equal(10, current.ItemDelta(baseline, "Hay"));
+        Assert.Equal(10, current.ItemDelta(baseline, "Items.Hay"));
+    }
+}

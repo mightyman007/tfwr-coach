@@ -1,0 +1,305 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using TFWRCoach.Core.Code;
+using TFWRCoach.Core.Save;
+
+namespace TFWRCoach.Core.Lessons
+{
+    public enum CodeCheckKind
+    {
+        Keyword,
+        Call,
+        ListLiteral,
+        DictLiteral,
+        Modulo,
+        ChangedCode
+    }
+
+    public sealed class CodeCheck
+    {
+        public CodeCheckKind Kind { get; }
+        public string Value { get; }
+
+        private CodeCheck(CodeCheckKind kind, string value = "")
+        {
+            Kind = kind;
+            Value = value;
+        }
+
+        public static CodeCheck Keyword(string keyword) => new CodeCheck(CodeCheckKind.Keyword, keyword);
+        public static CodeCheck Call(string name) => new CodeCheck(CodeCheckKind.Call, name);
+        public static CodeCheck ListLiteral() => new CodeCheck(CodeCheckKind.ListLiteral);
+        public static CodeCheck DictLiteral() => new CodeCheck(CodeCheckKind.DictLiteral);
+        public static CodeCheck Modulo() => new CodeCheck(CodeCheckKind.Modulo);
+        public static CodeCheck ChangedCode() => new CodeCheck(CodeCheckKind.ChangedCode);
+
+        public bool IsSatisfied(CodeReport report, bool codeChanged)
+        {
+            switch (Kind)
+            {
+                case CodeCheckKind.Keyword:
+                    return report.HasKeyword(Value);
+                case CodeCheckKind.Call:
+                    return report.HasCall(Value);
+                case CodeCheckKind.ListLiteral:
+                    return report.HasListLiteral();
+                case CodeCheckKind.DictLiteral:
+                    return report.HasDictLiteral();
+                case CodeCheckKind.Modulo:
+                    return report.HasModulo();
+                case CodeCheckKind.ChangedCode:
+                    return codeChanged;
+                default:
+                    return false;
+            }
+        }
+
+        public string Describe()
+        {
+            switch (Kind)
+            {
+                case CodeCheckKind.Keyword:
+                    return "uses `" + Value + "`";
+                case CodeCheckKind.Call:
+                    return "calls `" + Value + "()`";
+                case CodeCheckKind.ListLiteral:
+                    return "uses a list";
+                case CodeCheckKind.DictLiteral:
+                    return "uses a dictionary";
+                case CodeCheckKind.Modulo:
+                    return "uses the `%` operator";
+                case CodeCheckKind.ChangedCode:
+                    return "code changed since the lesson started";
+                default:
+                    return Kind.ToString();
+            }
+        }
+    }
+
+    public sealed class GoalResult
+    {
+        public string Id { get; set; } = "";
+        public string Label { get; set; } = "";
+        public bool Satisfied { get; set; }
+        public string Detail { get; set; } = "";
+    }
+
+    public sealed class LessonContext
+    {
+        public SaveSnapshot Baseline { get; set; } = new SaveSnapshot();
+        public SaveSnapshot Current { get; set; } = new SaveSnapshot();
+        public CodeReport Code { get; set; } = new CodeReport();
+        public bool CodeChangedSinceBaseline { get; set; }
+    }
+
+    public abstract class GoalDefinition
+    {
+        protected GoalDefinition(string id, string label)
+        {
+            Id = id;
+            Label = label;
+        }
+
+        public string Id { get; }
+        public string Label { get; }
+        public abstract GoalResult Evaluate(LessonContext context);
+    }
+
+    public sealed class StateDeltaGoal : GoalDefinition
+    {
+        private readonly string _item;
+        private readonly double _minDelta;
+
+        public StateDeltaGoal(string id, string label, string item, double minDelta)
+            : base(id, label)
+        {
+            _item = item;
+            _minDelta = minDelta;
+        }
+
+        public override GoalResult Evaluate(LessonContext context)
+        {
+            var delta = context.Current.ItemDelta(context.Baseline, _item);
+            return new GoalResult
+            {
+                Id = Id,
+                Label = Label,
+                Satisfied = delta >= _minDelta,
+                Detail = $"{_item}: +{delta:0.#} / need +{_minDelta:0.#}"
+            };
+        }
+    }
+
+    public sealed class UnlockGoal : GoalDefinition
+    {
+        private readonly string _unlock;
+        private readonly int _minLevel;
+
+        public UnlockGoal(string id, string label, string unlock, int minLevel = 1)
+            : base(id, label)
+        {
+            _unlock = unlock;
+            _minLevel = minLevel;
+        }
+
+        public override GoalResult Evaluate(LessonContext context)
+        {
+            var level = context.Current.Unlock(_unlock);
+            return new GoalResult
+            {
+                Id = Id,
+                Label = Label,
+                Satisfied = level >= _minLevel,
+                Detail = $"{_unlock}: level {level} / need {_minLevel}"
+            };
+        }
+    }
+
+    public sealed class CodeGoal : GoalDefinition
+    {
+        private readonly CodeCheck _check;
+
+        public CodeGoal(string id, string label, CodeCheck check)
+            : base(id, label)
+        {
+            _check = check;
+        }
+
+        public override GoalResult Evaluate(LessonContext context)
+        {
+            var satisfied = _check.IsSatisfied(context.Code, context.CodeChangedSinceBaseline);
+            return new GoalResult
+            {
+                Id = Id,
+                Label = Label,
+                Satisfied = satisfied,
+                Detail = _check.Describe()
+            };
+        }
+    }
+
+    public sealed class LessonDefinition
+    {
+        public LessonDefinition(
+            int id,
+            string part,
+            string title,
+            string recap,
+            string task,
+            IReadOnlyList<string> hints,
+            IReadOnlyList<GoalDefinition> goals,
+            string courseHash)
+        {
+            Id = id;
+            Part = part;
+            Title = title;
+            Recap = recap;
+            Task = task;
+            Hints = hints;
+            Goals = goals;
+            CourseHash = courseHash;
+        }
+
+        public int Id { get; }
+        public string Part { get; }
+        public string Title { get; }
+        public string Recap { get; }
+        public string Task { get; }
+        public IReadOnlyList<string> Hints { get; }
+        public IReadOnlyList<GoalDefinition> Goals { get; }
+        public string CourseHash { get; }
+    }
+
+    public sealed class LessonEvaluation
+    {
+        public int LessonId { get; set; }
+        public bool Complete { get; set; }
+        public List<GoalResult> Goals { get; } = new List<GoalResult>();
+        public string Summary => Goals.Count == 0
+            ? "No goals."
+            : $"{Goals.Count(g => g.Satisfied)}/{Goals.Count} goals";
+    }
+
+    public sealed class LessonEvaluator
+    {
+        public LessonEvaluation Evaluate(LessonDefinition lesson, LessonContext context)
+        {
+            var evaluation = new LessonEvaluation { LessonId = lesson.Id };
+            foreach (var goal in lesson.Goals)
+            {
+                evaluation.Goals.Add(goal.Evaluate(context));
+            }
+
+            evaluation.Complete = evaluation.Goals.Count > 0 && evaluation.Goals.All(g => g.Satisfied);
+            return evaluation;
+        }
+    }
+
+    public static class LessonCatalog
+    {
+        public static IReadOnlyList<LessonDefinition> All { get; } = new List<LessonDefinition>
+        {
+            new LessonDefinition(
+                1,
+                "Part 0 · Start here",
+                "Setup and how to learn",
+                "Open the game, meet the code window, and run your first instruction.",
+                "Run a program that harvests at least one hay.",
+                new[]
+                {
+                    "The function is `harvest()`, all lowercase.",
+                    "Press Execute, watch the drone, then press Stop before editing."
+                },
+                new GoalDefinition[]
+                {
+                    new CodeGoal("code-harvest", "Write a harvest() call", CodeCheck.Call("harvest")),
+                    new StateDeltaGoal("state-hay", "Harvest at least 1 hay", "Hay", 1)
+                },
+                "lesson-1"),
+
+            new LessonDefinition(
+                2,
+                "Part 1 · First automation",
+                "Your first commands",
+                "Programs are ordered sequences of function calls. Comments are ignored notes.",
+                "Harvest twice, do a flip, and pet the piggy.",
+                new[]
+                {
+                    "Instructions run from top to bottom.",
+                    "Arguments go inside the parentheses; `do_a_flip()` takes none."
+                },
+                new GoalDefinition[]
+                {
+                    new CodeGoal("code-harvest", "Use harvest()", CodeCheck.Call("harvest")),
+                    new CodeGoal("code-flip", "Use do_a_flip()", CodeCheck.Call("do_a_flip")),
+                    new CodeGoal("code-piggy", "Use pet_the_piggy()", CodeCheck.Call("pet_the_piggy")),
+                    new StateDeltaGoal("state-hay", "Harvest at least 2 hay", "Hay", 2)
+                },
+                "lesson-2"),
+
+            new LessonDefinition(
+                3,
+                "Part 1 · First automation",
+                "Loops",
+                "A while loop repeats a block. The game runs infinite loops safely, with a delay between iterations.",
+                "Write a loop that harvests at least 10 hay.",
+                new[]
+                {
+                    "`while True:` runs forever; press Stop when the goal is met.",
+                    "The loop body must be indented under the while line."
+                },
+                new GoalDefinition[]
+                {
+                    new CodeGoal("code-while", "Use a while loop", CodeCheck.Keyword("while")),
+                    new StateDeltaGoal("state-hay", "Harvest at least 10 hay", "Hay", 10)
+                },
+                "lesson-3")
+        };
+
+        public static LessonDefinition? Get(int id)
+        {
+            return All.FirstOrDefault(l => l.Id == id);
+        }
+    }
+}

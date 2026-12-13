@@ -1,0 +1,71 @@
+# TFWR Coach
+
+An in-game, read-only coaching overlay for **The Farmer Was Replaced**.
+
+TFWR Coach draws a pixel-art HUD on top of the game and follows the 23 lessons from the written course. It reads the current save's `save.json` and `.py` code files, shows lesson goals/hints, checks your code and progress, and tracks completion per save. It never changes the game, your code, or your save.
+
+## Status
+
+**Phase 0 — discovery build.** This build:
+- loads as a BepInEx 5 plugin,
+- draws a small diagnostic overlay (`F8` to toggle),
+- finds the save folder and logs the `save.json` schema keys,
+- lists the `.py` files in the active save.
+
+Phase 1 adds the real lesson card, code checks, per-save progress, and lessons 1–3.
+
+## Requirements
+
+- The Windows Steam build of *The Farmer Was Replaced* running under **Proton** (Linux / Steam Deck).
+- **BepInEx 5.4.x x64** installed in the game folder.
+- No other mods required. The plugin is standalone and does not patch the game.
+
+## Install (Proton / Steam Deck)
+
+1. Find the game folder:
+   - Steam → right-click *The Farmer Was Replaced* → **Manage** → **Browse local files**.
+   - Typically `~/.steam/steam/steamapps/common/The Farmer Was Replaced/`.
+2. Install BepInEx 5.4.x x64 into that folder, so these sit next to `TheFarmerWasReplaced.exe`:
+   - `winhttp.dll`
+   - `doorstop_config.ini`
+   - `BepInEx/`
+3. Copy the release's `BepInEx/plugins/TFWRCoach/` folder into the game's `BepInEx/plugins/`.
+4. If the overlay does not appear, set the Steam launch options:
+   ```
+   WINEDLLOVERRIDES="winhttp=n,b" %command%
+   ```
+5. Launch the game. Press `F8` to toggle the coach.
+6. Logs: `BepInEx/LogOutput.log` in the game folder.
+
+Steam Deck: do the install in **Desktop Mode**, then launch from Game Mode.
+
+## Build
+
+Requires .NET SDK 8.
+
+```
+dotnet test TFWRCoach.Tests/TFWRCoach.Tests.csproj
+dotnet build TFWRCoach.Plugin/TFWRCoach.Plugin.csproj -c Release
+bash scripts/build-release.sh 0.0.1
+```
+
+`lib/unity/` and `lib/bepinex/` are build-time reference assemblies only. They are gitignored and never redistributed. The plugin is compiled against Unity 2021.3.33 reference modules for the discovery build; Phase 1 will be rebuilt against the game's `TheFarmerWasReplaced_Data/Managed/` folder.
+
+## Repository layout
+
+```
+TFWRCoach.Core/     pure C# save parser, code scanner, lessons, goals, progress
+TFWRCoach.Plugin/   BepInEx 5 plugin, save locator, IMGUI overlay
+TFWRCoach.Tests/    xUnit tests for the core
+scripts/            release packaging
+```
+
+## Safety
+
+- Read-only: no Harmony patches, no game-state changes, no code execution, no automation.
+- Writes only `BepInEx/config/TFWRCoach/*` and its own log/config files.
+- If the save schema changes, the overlay degrades to code/text checks and reports what it could not read.
+
+## License
+
+Original code and docs are shared for personal use and modding. BepInEx, Harmony, and Unity reference assemblies retain their own licenses. Game names and mechanics belong to their owners. No game assets are included.

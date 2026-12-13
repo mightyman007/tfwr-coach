@@ -1,0 +1,344 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Security.Cryptography;
+using System.Text;
+
+namespace TFWRCoach.Core.Code
+{
+    public enum CodeTokenKind
+    {
+        Identifier,
+        Number,
+        String,
+        Comment,
+        Punctuation,
+        Newline,
+        Other
+    }
+
+    public sealed class CodeToken
+    {
+        public CodeTokenKind Kind { get; set; }
+        public string Text { get; set; } = "";
+        public int Line { get; set; }
+        public int Column { get; set; }
+    }
+
+    public sealed class CodeFileReport
+    {
+        public string Path { get; set; } = "";
+        public string FileName { get; set; } = "";
+        public string Hash { get; set; } = "";
+        public string Text { get; set; } = "";
+        public List<CodeToken> Tokens { get; } = new List<CodeToken>();
+    }
+
+    public sealed class CodeReport
+    {
+        public List<CodeFileReport> Files { get; } = new List<CodeFileReport>();
+        public string CombinedHash { get; set; } = "";
+
+        public IEnumerable<CodeToken> AllTokens =>
+            Files.SelectMany(f => f.Tokens);
+
+        public bool HasKeyword(string keyword)
+        {
+            return FindTokens(CodeTokenKind.Identifier, keyword).Any();
+        }
+
+        public bool HasCall(string name)
+        {
+            foreach (var file in Files)
+            {
+                var tokens = file.Tokens.Where(t => t.Kind != CodeTokenKind.Comment &&
+                                                    t.Kind != CodeTokenKind.Newline).ToList();
+                for (var i = 0; i < tokens.Count - 1; i++)
+                {
+                    if (tokens[i].Kind == CodeTokenKind.Identifier &&
+                        string.Equals(tokens[i].Text, name, StringComparison.Ordinal) &&
+                        tokens[i + 1].Kind == CodeTokenKind.Punctuation &&
+                        tokens[i + 1].Text == "(")
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        public bool HasListLiteral()
+        {
+            return AllTokens.Any(t => t.Kind == CodeTokenKind.Punctuation && t.Text == "[");
+        }
+
+        public bool HasDictLiteral()
+        {
+            return AllTokens.Any(t => t.Kind == CodeTokenKind.Punctuation && t.Text == "{");
+        }
+
+        public bool HasModulo()
+        {
+            return AllTokens.Any(t => t.Kind == CodeTokenKind.Punctuation && t.Text == "%");
+        }
+
+        public IEnumerable<CodeToken> FindTokens(CodeTokenKind kind, string text)
+        {
+            return AllTokens.Where(t => t.Kind == kind && string.Equals(t.Text, text, StringComparison.Ordinal));
+        }
+
+        public IEnumerable<(string FileName, int Line, string Text)> FindCallSites(string name)
+        {
+            foreach (var file in Files)
+            {
+                var tokens = file.Tokens.Where(t => t.Kind != CodeTokenKind.Comment &&
+                                                    t.Kind != CodeTokenKind.Newline).ToList();
+                for (var i = 0; i < tokens.Count - 1; i++)
+                {
+                    if (tokens[i].Kind == CodeTokenKind.Identifier &&
+                        string.Equals(tokens[i].Text, name, StringComparison.Ordinal) &&
+                        tokens[i + 1].Kind == CodeTokenKind.Punctuation &&
+                        tokens[i + 1].Text == "(")
+                    {
+                        yield return (file.FileName, tokens[i].Line, tokens[i].Text);
+                    }
+                }
+            }
+        }
+    }
+
+    public sealed class CodeScanner
+    {
+        public CodeReport ScanDirectory(string directory)
+        {
+            var report = new CodeReport();
+            if (!System.IO.Directory.Exists(directory))
+            {
+                return report;
+            }
+
+            var files = System.IO.Directory
+                .GetFiles(directory, "*.py", System.IO.SearchOption.TopDirectoryOnly)
+                .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            foreach (var file in files)
+            {
+                var text = System.IO.File.ReadAllText(file);
+                var fileReport = new CodeFileReport
+                {
+                    Path = file,
+                    FileName = System.IO.Path.GetFileName(file),
+                    Text = text,
+                    Hash = Hash(text)
+                };
+                fileReport.Tokens.AddRange(Tokenize(text));
+                report.Files.Add(fileReport);
+            }
+
+            report.CombinedHash = Hash(string.Join("\n", report.Files.Select(f => f.FileName + ":" + f.Hash)));
+            return report;
+        }
+
+        public static string Hash(string text)
+        {
+            using (var sha = SHA256.Create())
+            {
+                var bytes = sha.ComputeHash(Encoding.UTF8.GetBytes(text ?? ""));
+                var builder = new StringBuilder(bytes.Length * 2);
+                foreach (var b in bytes)
+                {
+                    builder.Append(b.ToString("x2"));
+                }
+
+                return builder.ToString();
+            }
+        }
+
+        public static List<CodeToken> Tokenize(string source)
+        {
+            var tokens = new List<CodeToken>();
+            if (source == null)
+            {
+                return tokens;
+            }
+
+            var line = 1;
+            var column = 1;
+            var i = 0;
+
+            while (i < source.Length)
+            {
+                var c = source[i];
+
+                if (c == '\r')
+                {
+                    i++;
+                    continue;
+                }
+
+                if (c == '\n')
+                {
+                    tokens.Add(new CodeToken { Kind = CodeTokenKind.Newline, Text = "\n", Line = line, Column = column });
+                    line++;
+                    column = 1;
+                    i++;
+                    continue;
+                }
+
+                if (char.IsWhiteSpace(c))
+                {
+                    i++;
+                    column++;
+                    continue;
+                }
+
+                if (c == '#')
+                {
+                    var startLine = line;
+                    var startColumn = column;
+                    var start = i;
+                    while (i < source.Length && source[i] != '\n')
+                    {
+                        i++;
+                        column++;
+                    }
+
+                    tokens.Add(new CodeToken
+                    {
+                        Kind = CodeTokenKind.Comment,
+                        Text = source.Substring(start, i - start),
+                        Line = startLine,
+                        Column = startColumn
+                    });
+                    continue;
+                }
+
+                if (c == '\'' || c == '"')
+                {
+                    var quote = c;
+                    var triple = i + 2 < source.Length && source[i + 1] == quote && source[i + 2] == quote;
+                    var startLine = line;
+                    var startColumn = column;
+                    var start = i;
+                    i += triple ? 3 : 1;
+                    column += triple ? 3 : 1;
+
+                    while (i < source.Length)
+                    {
+                        if (triple && i + 2 < source.Length &&
+                            source[i] == quote && source[i + 1] == quote && source[i + 2] == quote)
+                        {
+                            i += 3;
+                            column += 3;
+                            break;
+                        }
+
+                        if (!triple && source[i] == quote)
+                        {
+                            i++;
+                            column++;
+                            break;
+                        }
+
+                        if (source[i] == '\\' && i + 1 < source.Length)
+                        {
+                            i += 2;
+                            column += 2;
+                            continue;
+                        }
+
+                        if (source[i] == '\n')
+                        {
+                            line++;
+                            column = 1;
+                            i++;
+                            continue;
+                        }
+
+                        i++;
+                        column++;
+                    }
+
+                    tokens.Add(new CodeToken
+                    {
+                        Kind = CodeTokenKind.String,
+                        Text = source.Substring(start, i - start),
+                        Line = startLine,
+                        Column = startColumn
+                    });
+                    continue;
+                }
+
+                if (char.IsLetter(c) || c == '_')
+                {
+                    var startLine = line;
+                    var startColumn = column;
+                    var start = i;
+                    while (i < source.Length && (char.IsLetterOrDigit(source[i]) || source[i] == '_'))
+                    {
+                        i++;
+                        column++;
+                    }
+
+                    tokens.Add(new CodeToken
+                    {
+                        Kind = CodeTokenKind.Identifier,
+                        Text = source.Substring(start, i - start),
+                        Line = startLine,
+                        Column = startColumn
+                    });
+                    continue;
+                }
+
+                if (char.IsDigit(c))
+                {
+                    var startLine = line;
+                    var startColumn = column;
+                    var start = i;
+                    while (i < source.Length && (char.IsDigit(source[i]) || source[i] == '.' || source[i] == '_'))
+                    {
+                        i++;
+                        column++;
+                    }
+
+                    tokens.Add(new CodeToken
+                    {
+                        Kind = CodeTokenKind.Number,
+                        Text = source.Substring(start, i - start),
+                        Line = startLine,
+                        Column = startColumn
+                    });
+                    continue;
+                }
+
+                if ("()[]{}:,.+-*/%=<>!&|^~".IndexOf(c) >= 0)
+                {
+                    tokens.Add(new CodeToken
+                    {
+                        Kind = CodeTokenKind.Punctuation,
+                        Text = c.ToString(),
+                        Line = line,
+                        Column = column
+                    });
+                    i++;
+                    column++;
+                    continue;
+                }
+
+                tokens.Add(new CodeToken
+                {
+                    Kind = CodeTokenKind.Other,
+                    Text = c.ToString(),
+                    Line = line,
+                    Column = column
+                });
+                i++;
+                column++;
+            }
+
+            return tokens;
+        }
+    }
+}

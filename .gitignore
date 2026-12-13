@@ -1,0 +1,18 @@
+# Build output
+bin/
+obj/
+dist/
+
+# User-provided game assemblies (never commit or redistribute)
+lib/
+*.dll
+*.pdb
+*.zip
+
+# Local progress / diagnostics
+*.log
+*.user
+.DS_Store
+
+# Local execution ledger
+.superpowers/
