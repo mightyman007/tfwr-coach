@@ -1,12 +1,98 @@
 using System;
 using System.IO;
 using TFWRCoach.Core.Code;
+using TFWRCoach.Core.Lessons;
 using Xunit;
 
 namespace TFWRCoach.Tests;
 
 public sealed class CodeScannerTests
 {
+    private static CodeReport ReportFor(string source)
+    {
+        var report = new CodeReport();
+        var file = new CodeFileReport { FileName = "main.py", Text = source };
+        file.Tokens.AddRange(CodeScanner.Tokenize(source));
+        report.Files.Add(file);
+        return report;
+    }
+
+    [Fact]
+    public void HasCallWithArgMatchesAllowedEntityArgument()
+    {
+        // Precondition.
+        var report = ReportFor("plant(Entities.Bush)\nplant(Entities.Grass)\n");
+
+        // Under test.
+        var bush = report.HasCallWithArg("plant", "Entities.Bush");
+        var grass = report.HasCallWithArg("plant", "Entities.Grass");
+        var tree = report.HasCallWithArg("plant", "Entities.Tree");
+
+        // Postcondition.
+        Assert.True(bush);
+        Assert.True(grass);
+        Assert.False(tree);
+    }
+
+    [Fact]
+    public void HasCallWithArgIgnoresCommentsStringsAndDefinitions()
+    {
+        // Precondition.
+        var report = ReportFor("""
+        # plant(Entities.Carrot)
+        text = "plant(Entities.Carrot)"
+        def plant(Entities.Carrot):
+            pass
+        plant(Entities.Tree)
+        """);
+
+        // Under test.
+        var carrot = report.HasCallWithArg("plant", "Entities.Carrot");
+
+        // Postcondition.
+        Assert.False(carrot);
+    }
+
+    [Fact]
+    public void HasCallWithArgMatchesMoveDirectionsAndUseItemWater()
+    {
+        // Precondition.
+        var report = ReportFor("""
+        move(North)
+        move("South")
+        move(direction)
+        use_item(Items.Water, 2)
+        use_item(Items.Fertilizer)
+        """);
+
+        // Under test.
+        var north = report.HasCallWithArg("move", "North", "East", "South", "West");
+        var water = report.HasCallWithArg("use_item", "Items.Water");
+
+        // Postcondition.
+        Assert.True(north);
+        Assert.True(water);
+        Assert.False(report.HasCallWithArg("move", "South"));
+        Assert.True(report.HasCallWithArg("use_item", "Items.Fertilizer"));
+        Assert.False(report.HasCallWithArg("use_item", "Items.Carrot"));
+    }
+
+    [Fact]
+    public void AnyCodeCheckUsesEitherAlternative()
+    {
+        // Precondition.
+        var report = ReportFor("value = get_pos_x()\n");
+        var check = CodeCheck.Any(CodeCheck.Call("get_world_size"), CodeCheck.Call("get_pos_x"));
+
+        // Under test.
+        var satisfied = check.IsSatisfied(report, codeChanged: false);
+
+        // Postcondition.
+        Assert.True(satisfied);
+        Assert.True(CodeCheck.Any(CodeCheck.Call("get_world_size"), CodeCheck.Call("get_pos_y"))
+            .IsSatisfied(report, codeChanged: false) == false);
+    }
+
     [Fact]
     public void FindsKeywordsOutsideCommentsAndStrings()
     {

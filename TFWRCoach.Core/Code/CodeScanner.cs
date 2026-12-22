@@ -56,11 +56,7 @@ namespace TFWRCoach.Core.Code
                 var tokens = Significant(file);
                 for (var i = 0; i < tokens.Count - 1; i++)
                 {
-                    if (tokens[i].Kind == CodeTokenKind.Identifier &&
-                        string.Equals(tokens[i].Text, name, StringComparison.Ordinal) &&
-                        tokens[i + 1].Kind == CodeTokenKind.Punctuation &&
-                        tokens[i + 1].Text == "(" &&
-                        !IsDefinitionName(tokens, i))
+                    if (IsCallAt(tokens, i, name))
                     {
                         return true;
                     }
@@ -68,6 +64,118 @@ namespace TFWRCoach.Core.Code
             }
 
             return false;
+        }
+
+        public bool HasCallWithArg(string name, params string[] allowedArgs)
+        {
+            if (allowedArgs == null || allowedArgs.Length == 0)
+            {
+                return false;
+            }
+
+            foreach (var file in Files)
+            {
+                var tokens = Significant(file);
+                for (var i = 0; i < tokens.Count - 1; i++)
+                {
+                    if (!IsCallAt(tokens, i, name))
+                    {
+                        continue;
+                    }
+
+                    var argument = ReadFirstArgument(tokens, i + 1);
+                    if (argument.Count == 0)
+                    {
+                        continue;
+                    }
+
+                    foreach (var allowed in allowedArgs)
+                    {
+                        if (MatchesArgument(argument, allowed))
+                        {
+                            return true;
+                        }
+                    }
+                }
+            }
+
+            return false;
+        }
+
+        private static bool IsCallAt(List<CodeToken> tokens, int index, string name)
+        {
+            return tokens[index].Kind == CodeTokenKind.Identifier &&
+                   string.Equals(tokens[index].Text, name, StringComparison.Ordinal) &&
+                   tokens[index + 1].Kind == CodeTokenKind.Punctuation &&
+                   tokens[index + 1].Text == "(" &&
+                   !IsDefinitionName(tokens, index);
+        }
+
+        private static List<CodeToken> ReadFirstArgument(List<CodeToken> tokens, int openParenIndex)
+        {
+            var argument = new List<CodeToken>();
+            var depth = 0;
+            for (var i = openParenIndex + 1; i < tokens.Count; i++)
+            {
+                var token = tokens[i];
+                var isPunctuation = token.Kind == CodeTokenKind.Punctuation;
+                if (isPunctuation && (token.Text == "(" || token.Text == "[" || token.Text == "{"))
+                {
+                    depth++;
+                    argument.Add(token);
+                    continue;
+                }
+
+                if (isPunctuation && (token.Text == ")" || token.Text == "]" || token.Text == "}"))
+                {
+                    if (depth == 0)
+                    {
+                        break;
+                    }
+
+                    depth--;
+                    argument.Add(token);
+                    continue;
+                }
+
+                if (isPunctuation && token.Text == "," && depth == 0)
+                {
+                    break;
+                }
+
+                argument.Add(token);
+            }
+
+            return argument;
+        }
+
+        private static bool MatchesArgument(List<CodeToken> argument, string allowed)
+        {
+            if (string.IsNullOrWhiteSpace(allowed))
+            {
+                return false;
+            }
+
+            var parts = allowed.Split('.');
+            if (parts.Length == 1)
+            {
+                return argument.Count == 1 &&
+                       argument[0].Kind == CodeTokenKind.Identifier &&
+                       string.Equals(argument[0].Text, parts[0], StringComparison.OrdinalIgnoreCase);
+            }
+
+            if (parts.Length != 2)
+            {
+                return false;
+            }
+
+            return argument.Count == 3 &&
+                   argument[0].Kind == CodeTokenKind.Identifier &&
+                   string.Equals(argument[0].Text, parts[0], StringComparison.OrdinalIgnoreCase) &&
+                   argument[1].Kind == CodeTokenKind.Punctuation &&
+                   argument[1].Text == "." &&
+                   argument[2].Kind == CodeTokenKind.Identifier &&
+                   string.Equals(argument[2].Text, parts[1], StringComparison.OrdinalIgnoreCase);
         }
 
         public bool HasListLiteral()

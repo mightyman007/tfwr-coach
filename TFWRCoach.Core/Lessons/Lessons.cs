@@ -10,29 +10,43 @@ namespace TFWRCoach.Core.Lessons
     {
         Keyword,
         Call,
+        CallWithArg,
         ListLiteral,
         DictLiteral,
         Modulo,
-        ChangedCode
+        ChangedCode,
+        Any
     }
 
     public sealed class CodeCheck
     {
         public CodeCheckKind Kind { get; }
         public string Value { get; }
+        public IReadOnlyList<string> Arguments { get; }
+        public IReadOnlyList<CodeCheck> Alternatives { get; }
 
-        private CodeCheck(CodeCheckKind kind, string value = "")
+        private CodeCheck(
+            CodeCheckKind kind,
+            string value = "",
+            IReadOnlyList<string>? arguments = null,
+            IReadOnlyList<CodeCheck>? alternatives = null)
         {
             Kind = kind;
             Value = value;
+            Arguments = arguments ?? Array.Empty<string>();
+            Alternatives = alternatives ?? Array.Empty<CodeCheck>();
         }
 
         public static CodeCheck Keyword(string keyword) => new CodeCheck(CodeCheckKind.Keyword, keyword);
         public static CodeCheck Call(string name) => new CodeCheck(CodeCheckKind.Call, name);
+        public static CodeCheck CallWithArg(string name, params string[] allowedArgs) =>
+            new CodeCheck(CodeCheckKind.CallWithArg, name, allowedArgs);
         public static CodeCheck ListLiteral() => new CodeCheck(CodeCheckKind.ListLiteral);
         public static CodeCheck DictLiteral() => new CodeCheck(CodeCheckKind.DictLiteral);
         public static CodeCheck Modulo() => new CodeCheck(CodeCheckKind.Modulo);
         public static CodeCheck ChangedCode() => new CodeCheck(CodeCheckKind.ChangedCode);
+        public static CodeCheck Any(params CodeCheck[] alternatives) =>
+            new CodeCheck(CodeCheckKind.Any, alternatives: alternatives);
 
         public bool IsSatisfied(CodeReport report, bool codeChanged)
         {
@@ -42,6 +56,8 @@ namespace TFWRCoach.Core.Lessons
                     return report.HasKeyword(Value);
                 case CodeCheckKind.Call:
                     return report.HasCall(Value);
+                case CodeCheckKind.CallWithArg:
+                    return report.HasCallWithArg(Value, Arguments.ToArray());
                 case CodeCheckKind.ListLiteral:
                     return report.HasListLiteral();
                 case CodeCheckKind.DictLiteral:
@@ -50,6 +66,8 @@ namespace TFWRCoach.Core.Lessons
                     return report.HasModulo();
                 case CodeCheckKind.ChangedCode:
                     return codeChanged;
+                case CodeCheckKind.Any:
+                    return Alternatives.Any(a => a.IsSatisfied(report, codeChanged));
                 default:
                     return false;
             }
@@ -63,6 +81,11 @@ namespace TFWRCoach.Core.Lessons
                     return "uses `" + Value + "`";
                 case CodeCheckKind.Call:
                     return "calls `" + Value + "()`";
+                case CodeCheckKind.CallWithArg:
+                    var calls = Arguments.Select(a => "`" + Value + "(" + a + ")`");
+                    return Arguments.Count == 1
+                        ? "calls " + calls.First()
+                        : "calls " + string.Join(" or ", calls);
                 case CodeCheckKind.ListLiteral:
                     return "uses a list";
                 case CodeCheckKind.DictLiteral:
@@ -71,6 +94,8 @@ namespace TFWRCoach.Core.Lessons
                     return "uses the `%` operator";
                 case CodeCheckKind.ChangedCode:
                     return "code changed since the lesson started";
+                case CodeCheckKind.Any:
+                    return string.Join(" or ", Alternatives.Select(a => a.Describe()));
                 default:
                     return Kind.ToString();
             }
