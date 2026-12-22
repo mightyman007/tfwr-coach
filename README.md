@@ -6,13 +6,14 @@ TFWR Coach draws a pixel-art HUD on top of the game and follows the 23 lessons f
 
 ## Status
 
-**Phase 0 — discovery build.** This build:
-- loads as a BepInEx 5 plugin,
-- draws a small diagnostic overlay (`F8` to toggle),
-- finds the save folder and logs the `save.json` schema keys,
-- lists the `.py` files in the active save.
+**Phase 1 — lessons 1–3.** This build:
+- loads as a BepInEx 5 plugin with a uGUI pixel-art HUD,
+- shows lesson cards for lessons 1–3 (recap, task, goals, hints, code checks, state checks),
+- tracks per-save progress in `BepInEx/config/TFWRCoach/progress.json`,
+- supports Prev/Next, Hints, Replay, Read full lesson, Refresh, Hide, collapse, and F8 toggle,
+- keyboard shortcuts: F8 toggle, F6 hints, F7/F9 previous/next lesson.
 
-Phase 1 adds the real lesson card, code checks, per-save progress, and lessons 1–3.
+Phase 0's diagnostic IMGUI overlay is replaced by the uGUI HUD to block click-through. Lessons 4–23 arrive in later phases.
 
 ## Requirements
 

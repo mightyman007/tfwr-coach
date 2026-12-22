@@ -1,5 +1,14 @@
 # Changelog
 
+## Phase 1 — lessons 1–3 (uGUI HUD)
+
+- New uGUI canvas HUD with a raycast-blocking panel (fixes IMGUI click-through), gold pixel border, lesson card, goals, hints, status, and controls.
+- Save watcher polls the active save every 0.75s, parses `save.json`, scans player `.py` files (excluding `__builtins__.py`), activates lessons with a baseline, and completes goals.
+- Per-save progress in `BepInEx/config/TFWRCoach/progress.json` (atomic writes, `.bak` recovery, baseline inventory recognition persisted).
+- Lessons 1–3: Setup, Your first commands, Loops, with code checks and inventory-delta goals.
+- Buttons: Prev/Next, Hints, Replay, Read full lesson, Refresh, Hide, collapse badge; F8 toggle; keyboard F6 hints, F7/F9 prev/next.
+- `README.md` and `INSTALL-PROTON.md` updated for the required Proton `winhttp` override.
+
 ## 0.0.1 — Phase 0 discovery build
 
 - BepInEx 5 plugin loads and draws a diagnostic IMGUI overlay.

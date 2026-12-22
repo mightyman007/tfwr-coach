@@ -1,39 +1,71 @@
 using System;
-using System.Text;
+using System.Collections.Generic;
+using System.Linq;
 using BepInEx.Logging;
+using TFWRCoach.Core.Lessons;
+using TFWRCoach.Plugin.Session;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 
 namespace TFWRCoach.Plugin
 {
     public sealed class OverlayController : MonoBehaviour
     {
-        private const int WindowId = 0x5F17C0;
-        private CoachConfig? _config;
-        private SaveDiscovery _discovery = new SaveDiscovery();
-        private ManualLogSource? _log;
-        private bool _visible;
-        private bool _inputWarningLogged;
-        private bool _inputUnavailable;
-        private Rect _windowRect = new Rect(40, 40, 520, 340);
-        private string _status = "";
-        private GUIStyle? _titleStyle;
-        private GUIStyle? _smallStyle;
-        private GUIStyle? _windowStyle;
-        private Texture2D? _panelTexture;
-        private bool _loggedFirstDraw;
+        private const float RefreshInterval = 0.75f;
+        private const string CourseBaseUrl = "https://mightyman007.github.io/the-farmer-was-replaced-course/#";
 
-        public void Initialize(CoachConfig config, SaveDiscovery discovery, ManualLogSource log)
+        private CoachConfig? _config;
+        private LessonSession? _session;
+        private ManualLogSource? _log;
+        private Canvas? _canvas;
+        private RectTransform? _panelRect;
+        private GameObject? _panelGo;
+        private GameObject? _badgeGo;
+        private CanvasGroup? _panelGroup;
+        private Text? _headerText;
+        private Text? _titleText;
+        private Text? _recapText;
+        private Text? _goalsText;
+        private Text? _hintsText;
+        private Text? _statusText;
+        private Text? _footerText;
+        private Text? _badgeText;
+        private Button? _prevButton;
+        private Button? _nextButton;
+        private Button? _hintsButton;
+        private Font? _font;
+        private readonly List<Texture2D> _textures = new List<Texture2D>();
+        private bool _visible;
+        private bool _collapsed;
+        private bool _hintsVisible;
+        private bool _inputWarningLogged;
+        private float _lastRefresh;
+        private int _lastLessonId = -1;
+        private int _lastCompleted = -1;
+
+        private static readonly Color PanelColor = new Color(0.055f, 0.10f, 0.075f, 0.97f);
+        private static readonly Color HeaderColor = new Color(0.09f, 0.16f, 0.12f, 0.98f);
+        private static readonly Color Gold = new Color(0.95f, 0.71f, 0.35f, 1f);
+        private static readonly Color Cream = new Color(0.96f, 0.95f, 0.82f, 1f);
+        private static readonly Color Muted = new Color(0.62f, 0.70f, 0.65f, 1f);
+        private static readonly Color Green = new Color(0.16f, 0.31f, 0.20f, 1f);
+        private static readonly Color Orange = new Color(0.85f, 0.42f, 0.12f, 1f);
+
+        public void Initialize(CoachConfig config, LessonSession session, ManualLogSource log)
         {
             _config = config;
-            _discovery = discovery;
+            _session = session;
             _log = log;
             _visible = config.ShowOnStart.Value;
-            _windowRect = new Rect(
-                Mathf.Max(0f, config.WindowX.Value),
-                Mathf.Max(0f, config.WindowY.Value),
-                _windowRect.width,
-                _windowRect.height);
-            _status = "Loaded. F8 toggles the coach.";
+
+            EnsureEventSystem();
+            BuildUi();
+            _session.Refresh(force: true);
+            ApplyVisibility();
+            UpdateUi();
+
+            _log.LogInfo("TFWR Coach Phase 1 UI initialized (uGUI).");
         }
 
         private void Update()
@@ -47,195 +79,655 @@ namespace TFWRCoach.Plugin
             {
                 if (Input.GetKeyDown(_config.ToggleKey.Value))
                 {
-                    _visible = !_visible;
+                    ToggleVisible();
+                }
+
+                if (_visible)
+                {
+                    if (Input.GetKeyDown(KeyCode.F6))
+                    {
+                        ToggleHints();
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.F7))
+                    {
+                        Navigate(-1);
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.F9))
+                    {
+                        Navigate(1);
+                    }
                 }
             }
             catch (Exception ex)
             {
-                _inputUnavailable = true;
                 if (!_inputWarningLogged)
                 {
                     _inputWarningLogged = true;
-                    _log?.LogWarning("Legacy Input is unavailable; relying on the IMGUI key fallback. " + ex.GetType().Name);
+                    _log?.LogWarning("Legacy Input is unavailable; F8 toggle disabled. " + ex.GetType().Name);
                 }
+            }
+
+            if (!_visible || _session == null)
+            {
+                return;
+            }
+
+            if (Time.unscaledTime - _lastRefresh >= RefreshInterval)
+            {
+                _lastRefresh = Time.unscaledTime;
+                _session.Refresh();
+                UpdateUi();
             }
         }
 
         private void OnDestroy()
         {
-            if (_config == null)
+            if (_config != null && _panelRect != null)
+            {
+                try
+                {
+                    _config.WindowX.Value = Mathf.Max(0f, _panelRect.anchoredPosition.x);
+                    _config.WindowY.Value = Mathf.Max(0f, -_panelRect.anchoredPosition.y);
+                }
+                catch
+                {
+                    // Config writes must never crash shutdown.
+                }
+            }
+
+            foreach (var texture in _textures)
+            {
+                if (texture != null)
+                {
+                    Destroy(texture);
+                }
+            }
+
+            _textures.Clear();
+        }
+
+        private void ToggleVisible()
+        {
+            _visible = !_visible;
+            ApplyVisibility();
+            if (_visible)
+            {
+                _session?.Refresh();
+                UpdateUi();
+            }
+        }
+
+        private void ApplyVisibility()
+        {
+            if (_panelGo == null || _badgeGo == null)
             {
                 return;
+            }
+
+            var showPanel = _visible && !_collapsed;
+            var showBadge = _visible && _collapsed;
+            _panelGo.SetActive(showPanel);
+            _badgeGo.SetActive(showBadge);
+        }
+
+        private void EnsureEventSystem()
+        {
+            if (EventSystem.current != null)
+            {
+                return;
+            }
+
+            var es = new GameObject("TFWRCoach_EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
+            DontDestroyOnLoad(es);
+        }
+
+        private Font GetFont()
+        {
+            if (_font != null)
+            {
+                return _font;
             }
 
             try
             {
-                _config.WindowX.Value = _windowRect.x;
-                _config.WindowY.Value = _windowRect.y;
+                _font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
             }
             catch
             {
-                // Config persistence must never crash shutdown.
+                _font = null;
             }
 
-            if (_panelTexture != null)
+            if (_font == null)
             {
-                Destroy(_panelTexture);
-                _panelTexture = null;
+                try
+                {
+                    _font = Resources.GetBuiltinResource<Font>("Arial.ttf");
+                }
+                catch
+                {
+                    _font = null;
+                }
             }
+
+            return _font!;
         }
 
-        private void EnsureStyles()
+        private Texture2D MakeTexture(Color color)
         {
-            if (_smallStyle != null && _windowStyle != null)
-            {
-                return;
-            }
-
-            _panelTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
-            _panelTexture.SetPixel(0, 0, new Color(0.055f, 0.1f, 0.075f, 0.97f));
-            _panelTexture.Apply();
-
-            _windowStyle = new GUIStyle(GUI.skin.window)
-            {
-                fontSize = 12,
-                fontStyle = FontStyle.Bold,
-                padding = new RectOffset(12, 12, 28, 12)
-            };
-            foreach (var state in new[]
-                     {
-                         _windowStyle.normal, _windowStyle.hover, _windowStyle.active, _windowStyle.focused,
-                         _windowStyle.onNormal, _windowStyle.onHover, _windowStyle.onActive, _windowStyle.onFocused
-                     })
-            {
-                state.background = _panelTexture;
-                state.textColor = new Color(1f, 0.86f, 0.6f);
-            }
-
-            _titleStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 14,
-                fontStyle = FontStyle.Bold
-            };
-            _titleStyle.normal.textColor = new Color(1f, 0.86f, 0.6f);
-
-            _smallStyle = new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 12,
-                wordWrap = true
-            };
-            _smallStyle.normal.textColor = new Color(0.94f, 0.96f, 0.9f);
+            var texture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            texture.SetPixel(0, 0, color);
+            texture.Apply();
+            _textures.Add(texture);
+            return texture;
         }
 
-        private void OnGUI()
+        private void BuildUi()
         {
-            if (_config == null)
-            {
-                return;
-            }
+            var canvasGo = new GameObject("TFWRCoach_Canvas", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
+            canvasGo.transform.SetParent(transform, false);
+            _canvas = canvasGo.GetComponent<Canvas>();
+            _canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            _canvas.sortingOrder = 32000;
 
-            // IMGUI fallback only if legacy Input is unavailable; otherwise both paths
-            // would see the same keydown and toggle twice in one frame.
-            var current = Event.current;
-            if (_inputUnavailable &&
-                current != null &&
-                current.type == EventType.KeyDown &&
-                current.keyCode == _config.ToggleKey.Value)
-            {
-                _visible = !_visible;
-                current.Use();
-                return;
-            }
+            var scaler = canvasGo.GetComponent<CanvasScaler>();
+            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
+            scaler.referenceResolution = new Vector2(1920f, 1080f);
+            scaler.screenMatchMode = CanvasScaler.ScreenMatchMode.MatchWidthOrHeight;
+            scaler.matchWidthOrHeight = 0.5f;
 
-            if (!_visible)
-            {
-                return;
-            }
+            var raycaster = canvasGo.GetComponent<GraphicRaycaster>();
+            raycaster.ignoreReversedGraphics = true;
+            raycaster.blockingObjects = GraphicRaycaster.BlockingObjects.None;
+
+            BuildPanel(canvasGo.transform);
+            BuildBadge(canvasGo.transform);
+        }
+
+        private void BuildPanel(Transform canvasTransform)
+        {
+            _panelGo = new GameObject("TFWRCoach_Panel", typeof(RectTransform), typeof(Image), typeof(VerticalLayoutGroup), typeof(ContentSizeFitter), typeof(CanvasGroup), typeof(Outline));
+            _panelGo.transform.SetParent(canvasTransform, false);
+            _panelRect = _panelGo.GetComponent<RectTransform>();
+            _panelRect.anchorMin = new Vector2(0f, 1f);
+            _panelRect.anchorMax = new Vector2(0f, 1f);
+            _panelRect.pivot = new Vector2(0f, 1f);
+            _panelRect.sizeDelta = new Vector2(620f, 440f);
+            _panelRect.anchoredPosition = new Vector2(
+                Mathf.Max(0f, _config!.WindowX.Value),
+                -Mathf.Max(0f, _config.WindowY.Value));
+
+            var background = _panelGo.GetComponent<Image>();
+            background.sprite = Sprite.Create(MakeTexture(PanelColor), new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f));
+            background.type = Image.Type.Simple;
+            background.color = Color.white;
+            background.raycastTarget = true;
+
+            var outline = _panelGo.GetComponent<Outline>();
+            outline.effectColor = Gold;
+            outline.effectDistance = new Vector2(2f, -2f);
+            outline.useGraphicAlpha = true;
+
+            var layout = _panelGo.GetComponent<VerticalLayoutGroup>();
+            layout.padding = new RectOffset(14, 14, 10, 12);
+            layout.spacing = 6f;
+            layout.childAlignment = TextAnchor.UpperLeft;
+            layout.childControlWidth = true;
+            layout.childControlHeight = true;
+            layout.childForceExpandWidth = true;
+            layout.childForceExpandHeight = false;
+
+            var fitter = _panelGo.GetComponent<ContentSizeFitter>();
+            fitter.horizontalFit = ContentSizeFitter.FitMode.Unconstrained;
+            fitter.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+
+            _panelGroup = _panelGo.GetComponent<CanvasGroup>();
+            _panelGroup.alpha = Mathf.Clamp(_config.Opacity.Value, 0.7f, 1f);
 
             var scale = Mathf.Clamp(_config.Scale.Value, 0.75f, 1.5f);
-            var previousMatrix = GUI.matrix;
-            GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
+            _panelRect.localScale = new Vector3(scale, scale, 1f);
 
-            var maxWidth = Screen.width / scale - 20f;
-            var maxHeight = Screen.height / scale - 20f;
-            _windowRect.width = Mathf.Min(_windowRect.width, Mathf.Max(320f, maxWidth));
-            _windowRect.height = Mathf.Min(_windowRect.height, Mathf.Max(200f, maxHeight));
-            _windowRect.x = Mathf.Clamp(_windowRect.x, 0f, Mathf.Max(0f, Screen.width / scale - _windowRect.width));
-            _windowRect.y = Mathf.Clamp(_windowRect.y, 0f, Mathf.Max(0f, Screen.height / scale - _windowRect.height));
-
-            var previousColor = GUI.color;
-            GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp(_config.Opacity.Value, 0.7f, 1f));
-            EnsureStyles();
-            if (!_loggedFirstDraw)
-            {
-                _loggedFirstDraw = true;
-                _log?.LogInfo("Overlay OnGUI first draw at " + Screen.width + "x" + Screen.height + ".");
-            }
-
-            _windowRect = GUILayout.Window(WindowId, _windowRect, DrawWindow, "TFWR COACH — Phase 0", _windowStyle);
-            GUI.color = previousColor;
-            GUI.matrix = previousMatrix;
+            BuildHeader(_panelGo.transform);
+            _titleText = CreateText(_panelGo.transform, "Title", "", 22, Gold, FontStyle.Bold, 30);
+            _recapText = CreateText(_panelGo.transform, "Recap", "", 14, Cream, FontStyle.Normal, 72);
+            _goalsText = CreateText(_panelGo.transform, "Goals", "", 14, Cream, FontStyle.Normal, 172);
+            _hintsText = CreateText(_panelGo.transform, "Hints", "", 12, new Color(0.92f, 0.83f, 0.62f, 1f), FontStyle.Italic, 74);
+            _hintsText.gameObject.SetActive(false);
+            _statusText = CreateText(_panelGo.transform, "Status", "", 12, Cream, FontStyle.Bold, 24);
+            BuildButtons(_panelGo.transform);
+            _footerText = CreateText(_panelGo.transform, "Footer", "", 10, Muted, FontStyle.Normal, 16);
         }
 
-        private void DrawWindow(int id)
+        private void BuildHeader(Transform parent)
         {
-            GUILayout.Label("Read-only overlay discovery build", _titleStyle);
-            GUILayout.Label("F8 toggles · drag the title bar to move", _smallStyle);
-            GUILayout.Space(4);
+            var header = new GameObject("Header", typeof(RectTransform), typeof(Image), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            header.transform.SetParent(parent, false);
+            var headerImage = header.GetComponent<Image>();
+            headerImage.sprite = Sprite.Create(MakeTexture(HeaderColor), new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f));
+            headerImage.color = Color.white;
+            headerImage.raycastTarget = true;
 
-            GUILayout.Label("persistentDataPath:", _smallStyle);
-            GUILayout.Label(string.IsNullOrEmpty(_discovery.PersistentDataPath)
-                ? "(not available)"
-                : _discovery.PersistentDataPath, _smallStyle);
+            var group = header.GetComponent<HorizontalLayoutGroup>();
+            group.spacing = 6f;
+            group.childAlignment = TextAnchor.MiddleLeft;
+            group.childControlWidth = true;
+            group.childControlHeight = true;
+            group.childForceExpandWidth = true;
+            group.childForceExpandHeight = true;
 
-            GUILayout.Label("Saves found: " + _discovery.Saves.Count, _smallStyle);
-            if (_discovery.Active != null)
+            var element = header.GetComponent<LayoutElement>();
+            element.preferredHeight = 26f;
+            element.flexibleWidth = 1f;
+
+            _headerText = CreateText(header.transform, "HeaderText", "TFWR COACH", 14, Gold, FontStyle.Bold, 22);
+            _headerText.alignment = TextAnchor.MiddleLeft;
+            _headerText.GetComponent<LayoutElement>().flexibleWidth = 1f;
+
+            var collapse = CreateButton(header.transform, "—", () =>
             {
-                GUILayout.Label("Active save: " + _discovery.Active.Name, _smallStyle);
-                GUILayout.Label("Code files: " + _discovery.Active.CodeFiles.Count, _smallStyle);
-            }
+                _collapsed = true;
+                ApplyVisibility();
+                UpdateUi();
+            }, HeaderColor, 40f);
+            collapse.GetComponent<LayoutElement>().flexibleWidth = 0f;
 
-            if (!string.IsNullOrEmpty(_discovery.Error))
+            var drag = header.AddComponent<PanelDragHandler>();
+            drag.Initialize(_panelRect!, _canvas!, _config!, () => UpdateUi());
+        }
+
+        private void BuildButtons(Transform parent)
+        {
+            var row1 = CreateRow(parent, "Row1", 28f);
+            _prevButton = CreateButton(row1, "Prev", () => Navigate(-1), Green);
+            _nextButton = CreateButton(row1, "Next", () => Navigate(1), Green);
+            _hintsButton = CreateButton(row1, "Hints", ToggleHints, Green);
+            CreateButton(row1, "Replay", () =>
             {
-                GUILayout.Label("Error: " + _discovery.Error, _smallStyle);
-            }
+                _session?.Replay();
+                UpdateUi();
+            }, Orange);
 
-            GUILayout.Label("Schema keys: " + string.Join(", ", _discovery.SchemaKeys), _smallStyle);
-            GUILayout.Space(4);
-
-            GUILayout.BeginHorizontal();
-            if (GUILayout.Button("Refresh", GUILayout.Height(24)))
+            var row2 = CreateRow(parent, "Row2", 28f);
+            CreateButton(row2, "Read full lesson", OpenLesson, Green);
+            CreateButton(row2, "Refresh", () =>
             {
-                _discovery = SaveLocator.Discover();
-                _status = "Refreshed.";
-                _log?.LogInfo(_discovery.ToLogString());
-            }
-
-            if (GUILayout.Button("Copy diagnostics", GUILayout.Height(24)))
-            {
-                GUIUtility.systemCopyBuffer = BuildDiagnostics();
-                _status = "Diagnostics copied to clipboard.";
-            }
-
-            if (GUILayout.Button("Hide", GUILayout.Height(24)))
+                _session?.Refresh(force: true);
+                UpdateUi();
+            }, Green);
+            CreateButton(row2, "Hide", () =>
             {
                 _visible = false;
-            }
-
-            GUILayout.EndHorizontal();
-
-            GUILayout.Label(_status, _smallStyle);
-            GUI.DragWindow(new Rect(0, 0, 10000, 24));
+                ApplyVisibility();
+            }, HeaderColor);
         }
 
-        private string BuildDiagnostics()
+        private void BuildBadge(Transform canvasTransform)
         {
-            var builder = new StringBuilder();
-            builder.AppendLine("TFWR Coach v" + Plugin.PluginVersion);
-            builder.AppendLine("Unity: " + Application.unityVersion);
-            builder.AppendLine("Screen: " + Screen.width + "x" + Screen.height);
-            builder.AppendLine(_discovery.ToLogString());
-            return builder.ToString();
+            _badgeGo = new GameObject("TFWRCoach_Badge", typeof(RectTransform), typeof(Image), typeof(Button), typeof(Outline));
+            _badgeGo.transform.SetParent(canvasTransform, false);
+            var rect = _badgeGo.GetComponent<RectTransform>();
+            rect.anchorMin = new Vector2(0f, 1f);
+            rect.anchorMax = new Vector2(0f, 1f);
+            rect.pivot = new Vector2(0f, 1f);
+            rect.sizeDelta = new Vector2(220f, 32f);
+            rect.anchoredPosition = new Vector2(
+                Mathf.Max(0f, _config!.WindowX.Value),
+                -Mathf.Max(0f, _config.WindowY.Value));
+
+            var image = _badgeGo.GetComponent<Image>();
+            image.sprite = Sprite.Create(MakeTexture(HeaderColor), new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f));
+            image.color = Color.white;
+            image.raycastTarget = true;
+
+            var outline = _badgeGo.GetComponent<Outline>();
+            outline.effectColor = Gold;
+            outline.effectDistance = new Vector2(2f, -2f);
+
+            var button = _badgeGo.GetComponent<Button>();
+            button.targetGraphic = image;
+            button.onClick.AddListener(() =>
+            {
+                _collapsed = false;
+                ApplyVisibility();
+                UpdateUi();
+            });
+
+            _badgeText = CreateText(_badgeGo.transform, "BadgeText", "TFWR Coach", 13, Gold, FontStyle.Bold, 28);
+            _badgeText.alignment = TextAnchor.MiddleCenter;
+            var textRect = _badgeText.GetComponent<RectTransform>();
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = Vector2.zero;
+            textRect.offsetMax = Vector2.zero;
+            Destroy(_badgeText.GetComponent<LayoutElement>());
+            _badgeGo.SetActive(false);
+        }
+
+        private RectTransform CreateRow(Transform parent, string name, float height)
+        {
+            var row = new GameObject(name, typeof(RectTransform), typeof(HorizontalLayoutGroup), typeof(LayoutElement));
+            row.transform.SetParent(parent, false);
+            var group = row.GetComponent<HorizontalLayoutGroup>();
+            group.spacing = 6f;
+            group.childAlignment = TextAnchor.MiddleCenter;
+            group.childControlWidth = true;
+            group.childControlHeight = true;
+            group.childForceExpandWidth = true;
+            group.childForceExpandHeight = true;
+            var element = row.GetComponent<LayoutElement>();
+            element.preferredHeight = height;
+            element.flexibleWidth = 1f;
+            return row.GetComponent<RectTransform>();
+        }
+
+        private Text CreateText(Transform parent, string name, string text, int size, Color color, FontStyle style, float preferredHeight)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(Text), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            var uiText = go.GetComponent<Text>();
+            uiText.font = GetFont();
+            uiText.fontSize = size;
+            uiText.color = color;
+            uiText.fontStyle = style;
+            uiText.alignment = TextAnchor.UpperLeft;
+            uiText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            uiText.verticalOverflow = VerticalWrapMode.Overflow;
+            uiText.supportRichText = true;
+            uiText.raycastTarget = false;
+            uiText.lineSpacing = 1.05f;
+            uiText.text = text;
+            var element = go.GetComponent<LayoutElement>();
+            element.preferredHeight = preferredHeight;
+            element.flexibleWidth = 1f;
+            return uiText;
+        }
+
+        private Button CreateButton(Transform parent, string label, Action onClick, Color color, float preferredWidth = 0f)
+        {
+            var go = new GameObject("Btn_" + label, typeof(RectTransform), typeof(Image), typeof(Button), typeof(LayoutElement));
+            go.transform.SetParent(parent, false);
+            var image = go.GetComponent<Image>();
+            image.sprite = Sprite.Create(MakeTexture(Color.white), new Rect(0, 0, 1, 1), new Vector2(0.5f, 0.5f));
+            image.color = color;
+            image.raycastTarget = true;
+
+            var button = go.GetComponent<Button>();
+            button.targetGraphic = image;
+            var colors = button.colors;
+            colors.normalColor = Color.white;
+            colors.highlightedColor = new Color(1.2f, 1.2f, 1.2f, 1f);
+            colors.pressedColor = new Color(0.85f, 0.85f, 0.85f, 1f);
+            colors.selectedColor = Color.white;
+            colors.disabledColor = new Color(0.5f, 0.5f, 0.5f, 0.6f);
+            colors.colorMultiplier = 1f;
+            colors.fadeDuration = 0.05f;
+            button.colors = colors;
+            button.onClick.AddListener(() => onClick());
+
+            var element = go.GetComponent<LayoutElement>();
+            element.preferredHeight = 28f;
+            element.flexibleWidth = preferredWidth <= 0f ? 1f : 0f;
+            if (preferredWidth > 0f)
+            {
+                element.preferredWidth = preferredWidth;
+                element.minWidth = preferredWidth;
+            }
+
+            var textGo = new GameObject("Text", typeof(RectTransform), typeof(Text));
+            textGo.transform.SetParent(go.transform, false);
+            var textRect = textGo.GetComponent<RectTransform>();
+            textRect.anchorMin = Vector2.zero;
+            textRect.anchorMax = Vector2.one;
+            textRect.offsetMin = new Vector2(4f, 0f);
+            textRect.offsetMax = new Vector2(-4f, 0f);
+            var uiText = textGo.GetComponent<Text>();
+            uiText.font = GetFont();
+            uiText.fontSize = 12;
+            uiText.fontStyle = FontStyle.Bold;
+            uiText.color = Cream;
+            uiText.alignment = TextAnchor.MiddleCenter;
+            uiText.horizontalOverflow = HorizontalWrapMode.Wrap;
+            uiText.verticalOverflow = VerticalWrapMode.Overflow;
+            uiText.raycastTarget = false;
+            uiText.text = label;
+
+            return button;
+        }
+
+        private void Navigate(int direction)
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            var target = _session.LessonId + direction;
+            if (_session.Lessons.Any(l => l.Id == target))
+            {
+                _session.SelectLesson(target);
+                UpdateUi();
+            }
+        }
+
+        private void ToggleHints()
+        {
+            _hintsVisible = !_hintsVisible;
+            UpdateUi();
+        }
+
+        private void OpenLesson()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            Application.OpenURL(CourseBaseUrl + _session.CurrentLesson.CourseHash);
+        }
+
+        private void UpdateUi()
+        {
+            if (_session == null || _config == null || _panelRect == null)
+            {
+                return;
+            }
+
+            var lesson = _session.CurrentLesson;
+            var lessons = _session.Lessons;
+            var firstId = lessons[0].Id;
+            var lastId = lessons[lessons.Count - 1].Id;
+            var completed = _session.IsLessonCompleted || _session.Evaluation.Complete;
+
+            _panelRect.localScale = Vector3.one * Mathf.Clamp(_config.Scale.Value, 0.75f, 1.5f);
+            if (_panelGroup != null)
+            {
+                _panelGroup.alpha = Mathf.Clamp(_config.Opacity.Value, 0.7f, 1f);
+            }
+
+            if (_headerText != null)
+            {
+                _headerText.text = "TFWR COACH · L" + lesson.Id + "/" + lastId;
+            }
+
+            if (_titleText != null)
+            {
+                _titleText.text = lesson.Id + ". " + lesson.Title;
+            }
+
+            if (_recapText != null)
+            {
+                _recapText.text = lesson.Recap + "\n<color=#C9D8CC>" + lesson.Task + "</color>";
+            }
+
+            if (_goalsText != null)
+            {
+                _goalsText.text = BuildGoalsText();
+            }
+
+            if (_hintsText != null)
+            {
+                _hintsText.gameObject.SetActive(_hintsVisible);
+                _hintsText.text = "Hints:\n" + string.Join("\n", lesson.Hints.Select((h, i) => (i + 1) + ". " + h));
+            }
+
+            if (_statusText != null)
+            {
+                _statusText.text = BuildStatusText(completed);
+            }
+
+            if (_footerText != null)
+            {
+                var saveName = _session.HasSave ? _session.Discovery.Active!.Name : "no save";
+                var age = _session.HasSave
+                    ? Math.Max(0, (int)(DateTime.UtcNow - _session.LastSaveWriteUtc.ToUniversalTime()).TotalSeconds)
+                    : 0;
+                _footerText.text = "F8 toggle · F6 hints · F7/F9 lesson · " + saveName + " · save " + age + "s ago · " + _session.Code.Files.Count + " code files";
+            }
+
+            if (_badgeText != null)
+            {
+                _badgeText.text = "TFWR Coach · L" + lesson.Id + " · " + _session.CompletedCount + "/" + lessons.Count;
+            }
+
+            if (_prevButton != null)
+            {
+                _prevButton.interactable = lesson.Id > firstId;
+            }
+
+            if (_nextButton != null)
+            {
+                _nextButton.interactable = lesson.Id < lastId;
+            }
+
+            if (_hintsButton != null)
+            {
+                var label = _hintsButton.GetComponentInChildren<Text>();
+                if (label != null)
+                {
+                    label.text = _hintsVisible ? "Hide hints" : "Hints";
+                }
+            }
+
+            if (_lastLessonId != lesson.Id || _lastCompleted != _session.CompletedCount || completed)
+            {
+                _lastLessonId = lesson.Id;
+                _lastCompleted = _session.CompletedCount;
+            }
+
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_panelRect);
+        }
+
+        private string BuildGoalsText()
+        {
+            if (!_session!.HasSave)
+            {
+                return "<color=#F2B65A>Waiting for a save file...</color>";
+            }
+
+            if (_session.Evaluation.Goals.Count == 0)
+            {
+                return _session.Error != null
+                    ? "<color=#F2B65A>State unavailable: " + _session.Error + "</color>"
+                    : "No goals loaded.";
+            }
+
+            var lines = new List<string>();
+            foreach (var goal in _session.Evaluation.Goals)
+            {
+                var mark = goal.Satisfied
+                    ? "<color=#9FE0AD>[x]</color>"
+                    : "<color=#F2B65A>[ ]</color>";
+                lines.Add(mark + " " + goal.Label + "\n    <color=#C9D8CC>" + goal.Detail + "</color>");
+            }
+
+            return string.Join("\n", lines);
+        }
+
+        private string BuildStatusText(bool completed)
+        {
+            if (!_session!.HasSave)
+            {
+                return _session.Error ?? "No save found.";
+            }
+
+            if (!string.IsNullOrEmpty(_session.Error))
+            {
+                return "<color=#F2B65A>" + _session.Error + "</color>";
+            }
+
+            if (completed)
+            {
+                return "<color=#9FE0AD>Lesson complete! Progress saved.</color>";
+            }
+
+            return "In progress · " + _session.Evaluation.Summary;
+        }
+    }
+
+    public sealed class PanelDragHandler : MonoBehaviour, IBeginDragHandler, IDragHandler, IEndDragHandler
+    {
+        private RectTransform? _target;
+        private Canvas? _canvas;
+        private CoachConfig? _config;
+        private Action? _onMoved;
+
+        public void Initialize(RectTransform target, Canvas canvas, CoachConfig config, Action onMoved)
+        {
+            _target = target;
+            _canvas = canvas;
+            _config = config;
+            _onMoved = onMoved;
+        }
+
+        public void OnBeginDrag(PointerEventData eventData)
+        {
+        }
+
+        public void OnDrag(PointerEventData eventData)
+        {
+            if (_target == null || _canvas == null)
+            {
+                return;
+            }
+
+            var scale = _canvas.scaleFactor * Mathf.Max(0.01f, _target.localScale.x);
+            _target.anchoredPosition += eventData.delta / scale;
+            Clamp();
+        }
+
+        public void OnEndDrag(PointerEventData eventData)
+        {
+            if (_target != null && _config != null)
+            {
+                _config.WindowX.Value = Mathf.Max(0f, _target.anchoredPosition.x);
+                _config.WindowY.Value = Mathf.Max(0f, -_target.anchoredPosition.y);
+            }
+
+            _onMoved?.Invoke();
+        }
+
+        private void Clamp()
+        {
+            if (_target == null || _canvas == null)
+            {
+                return;
+            }
+
+            var canvasRect = _canvas.GetComponent<RectTransform>();
+            if (canvasRect == null)
+            {
+                return;
+            }
+
+            var width = _target.rect.width * _target.localScale.x;
+            var height = _target.rect.height * _target.localScale.y;
+            var maxX = Mathf.Max(0f, canvasRect.rect.width - width);
+            var maxY = Mathf.Max(0f, canvasRect.rect.height - height);
+            var pos = _target.anchoredPosition;
+            pos.x = Mathf.Clamp(pos.x, 0f, maxX);
+            pos.y = Mathf.Clamp(pos.y, -maxY, 0f);
+            _target.anchoredPosition = pos;
         }
     }
 }

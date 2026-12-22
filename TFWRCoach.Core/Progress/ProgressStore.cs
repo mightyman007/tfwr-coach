@@ -218,7 +218,7 @@ namespace TFWRCoach.Core.Progress
                 var json = JsonConvert.SerializeObject(_document, Formatting.Indented);
                 var temp = _path + ".tmp";
                 var backup = _path + ".bak";
-                File.WriteAllText(temp, json, Encoding.UTF8);
+                File.WriteAllText(temp, json, new UTF8Encoding(false));
 
                 if (File.Exists(_path))
                 {
