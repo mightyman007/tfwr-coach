@@ -78,6 +78,17 @@ public sealed class CodeScannerTests
     }
 
     [Fact]
+    public void HasCallWithArgRejectsWrongCaseConstants()
+    {
+        // Precondition.
+        var report = ReportFor("move(north)\nplant(entities.carrot)\n");
+
+        // Under test / Postcondition.
+        Assert.False(report.HasCallWithArg("move", "North"));
+        Assert.False(report.HasCallWithArg("plant", "Entities.Carrot"));
+    }
+
+    [Fact]
     public void AnyCodeCheckUsesEitherAlternative()
     {
         // Precondition.

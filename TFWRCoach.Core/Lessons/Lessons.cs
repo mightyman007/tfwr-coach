@@ -73,6 +73,34 @@ namespace TFWRCoach.Core.Lessons
             }
         }
 
+        public IReadOnlyList<string> FindLocations(CodeReport report)
+        {
+            switch (Kind)
+            {
+                case CodeCheckKind.Keyword:
+                    return report.FindKeywordSites(Value)
+                        .Select(site => site.FileName + ":" + site.Line)
+                        .Distinct()
+                        .ToList();
+                case CodeCheckKind.Call:
+                    return report.FindCallSites(Value)
+                        .Select(site => site.FileName + ":" + site.Line)
+                        .Distinct()
+                        .ToList();
+                case CodeCheckKind.CallWithArg:
+                    return report.FindCallSitesWithArg(Value, Arguments.ToArray())
+                        .Select(site => site.FileName + ":" + site.Line)
+                        .Distinct()
+                        .ToList();
+                case CodeCheckKind.Any:
+                    return Alternatives.SelectMany(a => a.FindLocations(report))
+                        .Distinct()
+                        .ToList();
+                default:
+                    return Array.Empty<string>();
+            }
+        }
+
         public string Describe()
         {
             switch (Kind)
@@ -205,11 +233,14 @@ namespace TFWRCoach.Core.Lessons
             }
 
             var level = context.Current.Unlock(_unlock);
-            var baselineLevel = context.Baseline.Unlock(_unlock);
+            var baselineRecognized = context.Baseline.UnlocksRecognized;
+            var baselineLevel = baselineRecognized ? context.Baseline.Unlock(_unlock) : 0;
             var satisfied = level >= _minLevel;
-            var detail = baselineLevel >= _minLevel
-                ? $"{_unlock}: level {level} / need {_minLevel} (already unlocked at lesson start: {baselineLevel})"
-                : $"{_unlock}: level {baselineLevel} -> {level} / need {_minLevel}";
+            var detail = !baselineRecognized
+                ? $"{_unlock}: level {level} / need {_minLevel} (baseline unlocks unavailable)"
+                : baselineLevel >= _minLevel
+                    ? $"{_unlock}: level {level} / need {_minLevel} (already unlocked at lesson start: {baselineLevel})"
+                    : $"{_unlock}: level {baselineLevel} -> {level} / need {_minLevel}";
             return new GoalResult
             {
                 Id = Id,
@@ -362,12 +393,29 @@ namespace TFWRCoach.Core.Lessons
         public override GoalResult Evaluate(LessonContext context)
         {
             var satisfied = _check.IsSatisfied(context.Code, context.CodeChangedSinceBaseline);
+            var detail = _check.Describe();
+            var locations = _check.FindLocations(context.Code);
+            if (satisfied && locations.Count > 0)
+            {
+                var shown = string.Join(", ", locations.Take(3));
+                if (locations.Count > 3)
+                {
+                    shown += ", +" + (locations.Count - 3) + " more";
+                }
+
+                detail += " (" + shown + ")";
+            }
+            else if (!satisfied)
+            {
+                detail += _check.Kind == CodeCheckKind.ChangedCode ? " (code unchanged)" : " (not found)";
+            }
+
             return new GoalResult
             {
                 Id = Id,
                 Label = Label,
                 Satisfied = satisfied,
-                Detail = _check.Describe()
+                Detail = detail
             };
         }
     }
@@ -574,7 +622,7 @@ namespace TFWRCoach.Core.Lessons
                 "Unlock Carrots and Watering, till soil, plant carrots, check or refill water, and harvest at least 3 carrots.",
                 new[]
                 {
-                    "Buy Carrots and Watering (50 wood each). If `get_ground_type() == Grounds.Grassland`, call `till()`.",
+                    "Buy Carrots and Watering in the unlock tree. If `get_ground_type() == Grounds.Grassland`, call `till()`.",
                     "Read `get_water()`, water with `use_item(Items.Water)` below 0.5, and replant with `plant(Entities.Carrot)` after harvest."
                 },
                 new GoalDefinition[]

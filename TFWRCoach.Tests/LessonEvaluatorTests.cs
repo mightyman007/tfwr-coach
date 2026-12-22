@@ -169,6 +169,24 @@ public sealed class LessonEvaluatorTests
     }
 
     [Fact]
+    public void UnlockGoalDoesNotShowFakeZeroBaselineWhenBaselineUnlocksUnrecognized()
+    {
+        // Precondition.
+        var baseline = SnapshotWithUnlock("expand", 0);
+        baseline.UnlocksRecognized = false;
+        var current = SnapshotWithUnlock("expand", 5);
+        var goal = new UnlockGoal("unlock-expand", "Unlock Expand", "expand");
+
+        // Under test.
+        var result = goal.Evaluate(new LessonContext { Baseline = baseline, Current = current });
+
+        // Postcondition.
+        Assert.True(result.Satisfied);
+        Assert.DoesNotContain("0 -> 5", result.Detail);
+        Assert.Contains("baseline", result.Detail, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void UnlockGoalReadsSuffixUnlockNamesFromRealFixture()
     {
         // Precondition.
@@ -499,5 +517,44 @@ public sealed class LessonEvaluatorTests
         var result = _evaluator.Evaluate(lesson, context);
 
         Assert.False(result.Goals.Single(g => g.Id == "state-carrot").Satisfied);
+    }
+
+    [Fact]
+    public void CodeGoalShowsMatchedFileAndLine()
+    {
+        // Precondition.
+        var lesson = LessonCatalog.Get(5)!;
+        var context = LessonContext(
+            "# note\nplant(Entities.Bush)\n",
+            new[] { "plant" },
+            new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["wood"] = 3 });
+
+        // Under test.
+        var result = _evaluator.Evaluate(lesson, context);
+
+        // Postcondition.
+        var goal = result.Goals.Single(g => g.Id == "code-plant");
+        Assert.True(goal.Satisfied);
+        Assert.Contains("main.py:2", goal.Detail);
+    }
+
+    [Fact]
+    public void CodeGoalShowsKeywordLineAndNotFoundForMissingCheck()
+    {
+        // Precondition.
+        var lesson = LessonCatalog.Get(6)!;
+        var foundContext = LessonContext(
+            "print(1)\nif can_harvest():\n    harvest()\nprint(get_entity_type())\n",
+            new[] { "senses" },
+            new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["hay"] = 1 });
+        var missingContext = LessonContext("# if can_harvest()\n", new[] { "senses" });
+
+        // Under test.
+        var found = _evaluator.Evaluate(lesson, foundContext);
+        var missing = _evaluator.Evaluate(lesson, missingContext);
+
+        // Postcondition.
+        Assert.Contains("main.py:2", found.Goals.Single(g => g.Id == "code-if").Detail);
+        Assert.Contains("not found", missing.Goals.Single(g => g.Id == "code-if").Detail);
     }
 }

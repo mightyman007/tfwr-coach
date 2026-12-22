@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 — Phase 2 review fixes
+
+- Code checks now show where they matched (`file:line`, up to three matches) or `(not found)` when missing.
+- Constants in argument-aware checks are case-sensitive (`move(North)`, `plant(Entities.Carrot)`, `use_item(Items.Water)`); lowercase variants no longer pass.
+- Unlock goal details no longer show a fake `0 -> N` when baseline unlocks were unrecognized; they report baseline unlocks unavailable.
+- Removed the unverified unlock cost from the lesson 7 hint.
+- Tests: 69 passing.
+
 ## 0.2.0 — Phase 2 (lessons 4–7)
 
 - Added lessons 4–7: Expand and the grid, Planting and the first farm, Senses/operators/conditionals, Carrots/water/growth, with course recap, task, hints, goals, and `#lesson-4`–`#lesson-7` links.

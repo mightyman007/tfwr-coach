@@ -66,11 +66,28 @@ namespace TFWRCoach.Core.Code
             return false;
         }
 
-        public bool HasCallWithArg(string name, params string[] allowedArgs)
+        public IEnumerable<(string FileName, int Line)> FindKeywordSites(string keyword)
+        {
+            foreach (var file in Files)
+            {
+                foreach (var token in file.Tokens)
+                {
+                    if (token.Kind == CodeTokenKind.Identifier &&
+                        string.Equals(token.Text, keyword, StringComparison.Ordinal))
+                    {
+                        yield return (file.FileName, token.Line);
+                    }
+                }
+            }
+        }
+
+        public IEnumerable<(string FileName, int Line, string Text)> FindCallSitesWithArg(
+            string name,
+            params string[] allowedArgs)
         {
             if (allowedArgs == null || allowedArgs.Length == 0)
             {
-                return false;
+                yield break;
             }
 
             foreach (var file in Files)
@@ -93,13 +110,22 @@ namespace TFWRCoach.Core.Code
                     {
                         if (MatchesArgument(argument, allowed))
                         {
-                            return true;
+                            yield return (file.FileName, tokens[i].Line, tokens[i].Text);
+                            break;
                         }
                     }
                 }
             }
+        }
 
-            return false;
+        public bool HasCallWithArg(string name, params string[] allowedArgs)
+        {
+            if (allowedArgs == null || allowedArgs.Length == 0)
+            {
+                return false;
+            }
+
+            return FindCallSitesWithArg(name, allowedArgs).Any();
         }
 
         private static bool IsCallAt(List<CodeToken> tokens, int index, string name)
@@ -161,7 +187,7 @@ namespace TFWRCoach.Core.Code
             {
                 return argument.Count == 1 &&
                        argument[0].Kind == CodeTokenKind.Identifier &&
-                       string.Equals(argument[0].Text, parts[0], StringComparison.OrdinalIgnoreCase);
+                       string.Equals(argument[0].Text, parts[0], StringComparison.Ordinal);
             }
 
             if (parts.Length != 2)
@@ -171,11 +197,11 @@ namespace TFWRCoach.Core.Code
 
             return argument.Count == 3 &&
                    argument[0].Kind == CodeTokenKind.Identifier &&
-                   string.Equals(argument[0].Text, parts[0], StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(argument[0].Text, parts[0], StringComparison.Ordinal) &&
                    argument[1].Kind == CodeTokenKind.Punctuation &&
                    argument[1].Text == "." &&
                    argument[2].Kind == CodeTokenKind.Identifier &&
-                   string.Equals(argument[2].Text, parts[1], StringComparison.OrdinalIgnoreCase);
+                   string.Equals(argument[2].Text, parts[1], StringComparison.Ordinal);
         }
 
         public bool HasListLiteral()

@@ -15,7 +15,7 @@ namespace TFWRCoach.Plugin
     {
         public const string PluginGuid = "mightyman007.tfwrcoach";
         public const string PluginName = "TFWR Coach";
-        public const string PluginVersion = "0.2.0";
+        public const string PluginVersion = "0.2.1";
 
         internal static ManualLogSource? Log;
         private OverlayController? _overlay;
