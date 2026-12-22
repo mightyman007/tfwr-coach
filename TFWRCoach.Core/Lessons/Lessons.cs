@@ -15,6 +15,8 @@ namespace TFWRCoach.Core.Lessons
         DictLiteral,
         Modulo,
         ChangedCode,
+        Assignment,
+        DefinedFunctionCall,
         Any
     }
 
@@ -45,6 +47,8 @@ namespace TFWRCoach.Core.Lessons
         public static CodeCheck DictLiteral() => new CodeCheck(CodeCheckKind.DictLiteral);
         public static CodeCheck Modulo() => new CodeCheck(CodeCheckKind.Modulo);
         public static CodeCheck ChangedCode() => new CodeCheck(CodeCheckKind.ChangedCode);
+        public static CodeCheck Assignment() => new CodeCheck(CodeCheckKind.Assignment);
+        public static CodeCheck DefinedFunctionCall() => new CodeCheck(CodeCheckKind.DefinedFunctionCall);
         public static CodeCheck Any(params CodeCheck[] alternatives) =>
             new CodeCheck(CodeCheckKind.Any, alternatives: alternatives);
 
@@ -66,6 +70,10 @@ namespace TFWRCoach.Core.Lessons
                     return report.HasModulo();
                 case CodeCheckKind.ChangedCode:
                     return codeChanged;
+                case CodeCheckKind.Assignment:
+                    return report.HasAssignment();
+                case CodeCheckKind.DefinedFunctionCall:
+                    return report.HasDefinedFunctionCall();
                 case CodeCheckKind.Any:
                     return Alternatives.Any(a => a.IsSatisfied(report, codeChanged));
                 default:
@@ -89,6 +97,31 @@ namespace TFWRCoach.Core.Lessons
                         .ToList();
                 case CodeCheckKind.CallWithArg:
                     return report.FindCallSitesWithArg(Value, Arguments.ToArray())
+                        .Select(site => site.FileName + ":" + site.Line)
+                        .Distinct()
+                        .ToList();
+                case CodeCheckKind.ListLiteral:
+                    return report.FindListLiteralSites()
+                        .Select(site => site.FileName + ":" + site.Line)
+                        .Distinct()
+                        .ToList();
+                case CodeCheckKind.DictLiteral:
+                    return report.FindPunctuationSites("{")
+                        .Select(site => site.FileName + ":" + site.Line)
+                        .Distinct()
+                        .ToList();
+                case CodeCheckKind.Modulo:
+                    return report.FindPunctuationSites("%")
+                        .Select(site => site.FileName + ":" + site.Line)
+                        .Distinct()
+                        .ToList();
+                case CodeCheckKind.Assignment:
+                    return report.FindAssignmentSites()
+                        .Select(site => site.FileName + ":" + site.Line)
+                        .Distinct()
+                        .ToList();
+                case CodeCheckKind.DefinedFunctionCall:
+                    return report.FindDefinedFunctionCallSites()
                         .Select(site => site.FileName + ":" + site.Line)
                         .Distinct()
                         .ToList();
@@ -122,6 +155,10 @@ namespace TFWRCoach.Core.Lessons
                     return "uses the `%` operator";
                 case CodeCheckKind.ChangedCode:
                     return "code changed since the lesson started";
+                case CodeCheckKind.Assignment:
+                    return "assigns a variable with `=`";
+                case CodeCheckKind.DefinedFunctionCall:
+                    return "defines a function with `def` and calls it";
                 case CodeCheckKind.Any:
                     return string.Join(" or ", Alternatives.Select(a => a.Describe()));
                 default:
@@ -376,6 +413,42 @@ namespace TFWRCoach.Core.Lessons
                 Label = Label,
                 Satisfied = satisfied,
                 Detail = detail
+            };
+        }
+    }
+
+    public sealed class UnlockedCountDeltaGoal : GoalDefinition
+    {
+        private readonly int _minDelta;
+
+        public UnlockedCountDeltaGoal(string id, string label, int minDelta)
+            : base(id, label)
+        {
+            _minDelta = minDelta;
+        }
+
+        public override GoalResult Evaluate(LessonContext context)
+        {
+            if (!context.Current.UnlocksRecognized || !context.Baseline.UnlocksRecognized)
+            {
+                return new GoalResult
+                {
+                    Id = Id,
+                    Label = Label,
+                    Satisfied = false,
+                    Detail = "state unavailable (unlocks not recognized)"
+                };
+            }
+
+            var baselineCount = context.Baseline.UnlockedCount();
+            var currentCount = context.Current.UnlockedCount();
+            var delta = currentCount - baselineCount;
+            return new GoalResult
+            {
+                Id = Id,
+                Label = Label,
+                Satisfied = delta >= _minDelta,
+                Detail = $"unlocked {baselineCount} -> {currentCount} (need +{_minDelta})"
             };
         }
     }
@@ -642,7 +715,372 @@ namespace TFWRCoach.Core.Lessons
                             CodeCheck.CallWithArg("use_item", "Items.Water"))),
                     new StateDeltaGoal("state-carrot", "Harvest at least 3 carrots", "Carrot", 3)
                 },
-                "lesson-7")
+                "lesson-7"),
+
+            new LessonDefinition(
+                8,
+                "Part 2 · Programming foundations",
+                "Variables",
+                "Variables store values under names. Assign with `=`, then update a counter in a `while` loop.",
+                "Unlock Variables, use an assignment and a `while` loop, and harvest at least 1 hay.",
+                new[]
+                {
+                    "Buy Variables in the unlock tree.",
+                    "Set a counter like `count = 0` and update it with `count = count + 1` until the loop condition stops."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-variables", "Unlock Variables", "variables"),
+                    new CodeGoal("code-assign", "Assign a variable with =", CodeCheck.Assignment()),
+                    new CodeGoal("code-while", "Use a while loop", CodeCheck.Keyword("while")),
+                    new StateDeltaGoal("state-hay", "Harvest at least 1 hay", "Hay", 1),
+                    new CodeGoal("code-changed", "Change your code for this lesson", CodeCheck.ChangedCode())
+                },
+                "lesson-8"),
+
+            new LessonDefinition(
+                9,
+                "Part 2 · Programming foundations",
+                "Functions",
+                "`def` defines a reusable block; call it by name. Parameters pass values and `return` sends a result back.",
+                "Unlock Functions, define a function and call it, and harvest at least one crop.",
+                new[]
+                {
+                    "Put the `def name(...):` definition before the call, and declare it with `Functions` unlocked.",
+                    "Call the function outside its own body so the code proves it is reusable."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-functions", "Unlock Functions", "functions"),
+                    new CodeGoal(
+                        "code-function",
+                        "Define a function with def and call it",
+                        CodeCheck.DefinedFunctionCall()),
+                    new AnyItemDeltaGoal(
+                        "state-resource",
+                        "Harvest at least 1 crop (hay, wood, or carrot)",
+                        1,
+                        "Hay",
+                        "Wood",
+                        "Carrot"),
+                    new CodeGoal("code-changed", "Change your code for this lesson", CodeCheck.ChangedCode())
+                },
+                "lesson-9"),
+
+            new LessonDefinition(
+                10,
+                "Part 3 · The working farm",
+                "Trees, wood, and spacing",
+                "Trees yield more wood than bushes but grow slower when adjacent. Use `%` to space them in a checkerboard.",
+                "Unlock Trees, plant Trees, use `%` for spacing, and harvest at least 3 wood.",
+                new[]
+                {
+                    "Buy Trees, then plant with `plant(Entities.Tree)` on soil or grassland.",
+                    "Space trees with `(get_pos_x() + get_pos_y()) % 2 == 0` and harvest/replant in a loop."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-trees", "Unlock Trees", "trees"),
+                    new CodeGoal(
+                        "code-plant-tree",
+                        "Plant a tree",
+                        CodeCheck.CallWithArg("plant", "Entities.Tree")),
+                    new CodeGoal("code-modulo", "Use the % operator for spacing", CodeCheck.Modulo()),
+                    new StateDeltaGoal("state-wood", "Harvest at least 3 wood", "Wood", 3)
+                },
+                "lesson-10"),
+
+            new LessonDefinition(
+                11,
+                "Part 3 · The working farm",
+                "Lists and full-field harvesting",
+                "Lists hold several values; `for` loops iterate over lists and `range()`. Nested loops sweep the whole field.",
+                "Unlock Lists, use a list literal and a `for` loop, and harvest at least 3 hay.",
+                new[]
+                {
+                    "Buy Lists in the unlock tree.",
+                    "Create a list like `directions = [North, East, South, West]` and sweep rows/columns with `for x in range(size):`."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-lists", "Unlock Lists", "lists"),
+                    new CodeGoal("code-list", "Use a list literal", CodeCheck.ListLiteral()),
+                    new CodeGoal("code-for", "Use a for loop", CodeCheck.Keyword("for")),
+                    new StateDeltaGoal("state-hay", "Harvest at least 3 hay", "Hay", 3)
+                },
+                "lesson-11"),
+
+            new LessonDefinition(
+                12,
+                "Part 4 · Advanced crops",
+                "Pumpkins and fusion",
+                "Pumpkins grow on soil and fuse into mega pumpkins. `measure()` reports the fused patch size.",
+                "Unlock Pumpkins and Fertilizer, plant pumpkins, use `measure()`, and harvest at least 9 pumpkins.",
+                new[]
+                {
+                    "Till soil, plant with `plant(Entities.Pumpkin)`, and leave tiles free of dead pumpkins.",
+                    "Wait until `measure()` reports the fused patch size (for example >= 9) before harvesting the whole patch."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-pumpkins", "Unlock Pumpkins", "pumpkins"),
+                    new UnlockGoal("unlock-fertilizer", "Unlock Fertilizer", "fertilizer"),
+                    new CodeGoal(
+                        "code-plant-pumpkin",
+                        "Plant a pumpkin",
+                        CodeCheck.CallWithArg("plant", "Entities.Pumpkin")),
+                    new CodeGoal("code-measure", "Use measure()", CodeCheck.Call("measure")),
+                    new StateDeltaGoal("state-pumpkin", "Harvest at least 9 pumpkins", "Pumpkin", 9)
+                },
+                "lesson-12"),
+
+            new LessonDefinition(
+                13,
+                "Part 4 · Advanced crops",
+                "Sunflowers and power",
+                "Sunflowers grow on soil; `measure()` reads petals up to 15. Ten max-petal sunflowers give a 5× Power bonus.",
+                "Unlock Sunflowers, plant sunflowers, use `measure()`, and harvest at least 1 power.",
+                new[]
+                {
+                    "Till soil and plant with `plant(Entities.Sunflower)`.",
+                    "Reroll low-petal sunflowers using `measure() != 15`; keep the 15-petal ones for the field bonus."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-sunflowers", "Unlock Sunflowers", "sunflowers"),
+                    new CodeGoal(
+                        "code-plant-sunflower",
+                        "Plant a sunflower",
+                        CodeCheck.CallWithArg("plant", "Entities.Sunflower")),
+                    new CodeGoal("code-measure", "Use measure() to read petals", CodeCheck.Call("measure")),
+                    new StateDeltaGoal("state-power", "Harvest at least 1 power", "Power", 1)
+                },
+                "lesson-13"),
+
+            new LessonDefinition(
+                14,
+                "Part 4 · Advanced crops",
+                "Cactus and sorting",
+                "Cacti chain-harvest when sorted in ascending rows and columns. `measure()` reads sizes and `swap()` exchanges neighbors.",
+                "Unlock Cactus, plant cacti, use `measure()` and `swap()`, and harvest at least 4 cactus.",
+                new[]
+                {
+                    "Buy Cactus, till soil, and plant with `plant(Entities.Cactus)`.",
+                    "Bubble-sort rows then columns by comparing `measure()` with `measure(East)`/`measure(North)` and calling `swap(...)`."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-cactus", "Unlock Cactus", "cactus"),
+                    new CodeGoal(
+                        "code-plant-cactus",
+                        "Plant a cactus",
+                        CodeCheck.CallWithArg("plant", "Entities.Cactus")),
+                    new CodeGoal("code-swap", "Sort with swap()", CodeCheck.Call("swap")),
+                    new CodeGoal("code-measure", "Read cactus sizes with measure()", CodeCheck.Call("measure")),
+                    new StateDeltaGoal("state-cactus", "Harvest at least 4 cactus", "Cactus", 4)
+                },
+                "lesson-14"),
+
+            new LessonDefinition(
+                15,
+                "Part 4 · Advanced crops",
+                "Polyculture",
+                "Polyculture plants request specific companions. `get_companion()` returns a requested entity and tile coordinate.",
+                "Unlock Polyculture, use `get_companion()`, and harvest at least 1 crop.",
+                new[]
+                {
+                    "Buy Polyculture, then call `get_companion()` on growing plants.",
+                    "Store `(entity, (x, y))` requests in a list and fulfill them when your sweep reaches the requested tile."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-polyculture", "Unlock Polyculture", "polyculture"),
+                    new CodeGoal("code-companion", "Read a companion request", CodeCheck.Call("get_companion")),
+                    new AnyItemDeltaGoal(
+                        "state-resource",
+                        "Harvest at least 1 crop (carrot, pumpkin, sunflower, or cactus)",
+                        1,
+                        "Carrot",
+                        "Pumpkin",
+                        "Sunflower",
+                        "Cactus")
+                },
+                "lesson-15"),
+
+            new LessonDefinition(
+                16,
+                "Part 5 · Special economies",
+                "Mazes and pathfinding",
+                "Grow a maze with a bush and Weird Substance. `can_move(direction)` senses walls and `Entities.Treasure` marks the goal.",
+                "Unlock Mazes, use `can_move()` and `measure()`, harvest `Entities.Treasure`, and earn at least 1 gold.",
+                new[]
+                {
+                    "Buy Mazes, then grow a maze with `plant(Entities.Bush)` and `use_item(Items.Weird_Substance, ...)`.",
+                    "Follow a wall: try right, straight, left, backward using `can_move()` until `get_entity_type() == Entities.Treasure`."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-mazes", "Unlock Mazes", "mazes"),
+                    new CodeGoal("code-can-move", "Check walls with can_move()", CodeCheck.Call("can_move")),
+                    new CodeGoal("code-measure", "Use measure()", CodeCheck.Call("measure")),
+                    new CodeGoal("code-treasure", "Check for Entities.Treasure", CodeCheck.Keyword("Treasure")),
+                    new StateDeltaGoal("state-gold", "Find at least 1 gold", "Gold", 1)
+                },
+                "lesson-16"),
+
+            new LessonDefinition(
+                17,
+                "Part 5 · Special economies",
+                "Dinosaurs and bones",
+                "Equip `Hats.Dinosaur_Hat` to start the minigame. Apples extend the run and produce bones; `measure()` returns the apple position.",
+                "Unlock Dinosaurs, use `Hats.Dinosaur_Hat` and `measure()`, and collect at least 1 bone.",
+                new[]
+                {
+                    "Buy Dinosaurs; `change_hat(Hats.Dinosaur_Hat)` starts the run and another hat stops it.",
+                    "Harvest a blocking tail segment before moving, and use `measure()` to locate the apple."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-dinosaurs", "Unlock Dinosaurs", "dinosaurs"),
+                    new CodeGoal("code-hat", "Equip Hats.Dinosaur_Hat", CodeCheck.Keyword("Dinosaur_Hat")),
+                    new CodeGoal("code-measure", "Use measure() for the apple", CodeCheck.Call("measure")),
+                    new StateDeltaGoal("state-bone", "Collect at least 1 bone", "Bone", 1)
+                },
+                "lesson-17"),
+
+            new LessonDefinition(
+                18,
+                "Part 6 · Scale & automation",
+                "Megafarm and multi-drone",
+                "Unlock Megafarm to spawn workers. `spawn_drone()` returns a handle; `wait_for()` or `has_finished()` coordinates workers.",
+                "Unlock Megafarm, call `spawn_drone()`, and coordinate with `wait_for()` or `has_finished()`.",
+                new[]
+                {
+                    "Buy Megafarm, define a worker function, and pass it to `spawn_drone(worker)`.",
+                    "Wait for the handle with `wait_for(handle)`, or poll `has_finished(handle)`."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-megafarm", "Unlock Megafarm", "megafarm"),
+                    new CodeGoal("code-spawn-drone", "Spawn a worker with spawn_drone()", CodeCheck.Call("spawn_drone")),
+                    new CodeGoal(
+                        "code-wait",
+                        "Use wait_for() or has_finished()",
+                        CodeCheck.Any(CodeCheck.Call("wait_for"), CodeCheck.Call("has_finished")))
+                },
+                "lesson-18"),
+
+            new LessonDefinition(
+                19,
+                "Part 6 · Scale & automation",
+                "Dictionaries, utilities, and imports",
+                "Dictionaries map keys to values. Utilities like `min`/`max`/`abs`/`len` help, and `import` reuses code from another file.",
+                "Unlock Dictionaries, Utilities, and Import; use a dictionary literal and an `import`.",
+                new[]
+                {
+                    "Buy Dictionaries, Utilities, and Import.",
+                    "Create `goals = {\"hay\": 100, \"wood\": 50}` and split helpers into a module called with `import`."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-dictionaries", "Unlock Dictionaries", "dictionaries"),
+                    new UnlockGoal("unlock-utilities", "Unlock Utilities", "utilities"),
+                    new UnlockGoal("unlock-import", "Unlock Import", "import"),
+                    new CodeGoal("code-dict", "Use a dictionary literal", CodeCheck.DictLiteral()),
+                    new CodeGoal("code-import", "Import another file", CodeCheck.Keyword("import"))
+                },
+                "lesson-19"),
+
+            new LessonDefinition(
+                20,
+                "Part 6 · Scale & automation",
+                "Costs and auto-unlock",
+                "`get_cost()` reads an unlock's price and `unlock()` buys it from code. Auto-unlock lets scripts purchase upgrades.",
+                "Unlock Costs and Auto_Unlock, use `get_cost()` and `unlock()`, and unlock at least 3 new things.",
+                new[]
+                {
+                    "Buy Costs and Auto_Unlock, then read `cost = get_cost(tech)` and farm until you can afford each item.",
+                    "Retry `unlock(tech)` if the price changes between the cost check and the purchase."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-costs", "Unlock Costs", "costs"),
+                    new UnlockGoal("unlock-auto-unlock", "Unlock Auto_Unlock", "auto_unlock"),
+                    new CodeGoal("code-get-cost", "Read costs with get_cost()", CodeCheck.Call("get_cost")),
+                    new CodeGoal("code-unlock", "Buy an unlock with unlock()", CodeCheck.Call("unlock")),
+                    new UnlockedCountDeltaGoal("state-unlocked-count", "Unlock at least 3 new things", 3)
+                },
+                "lesson-20"),
+
+            new LessonDefinition(
+                21,
+                "Part 6 · Scale & automation",
+                "Timing, simulation, and debugging",
+                "`get_time()` and `get_tick_count()` measure runtime. `simulate()` runs a file headlessly; Debug tools slow execution and shrink the grid.",
+                "Unlock Timing, Simulation, and Debug; use `get_time()`/`get_tick_count()` and `simulate()`, and change your code.",
+                new[]
+                {
+                    "Buy Timing, Simulation, and Debug.",
+                    "Wrap a benchmark with `start = get_time()` and test a file headlessly with `simulate(\"file.py\", ...)`."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-timing", "Unlock Timing", "timing"),
+                    new UnlockGoal("unlock-simulation", "Unlock Simulation", "simulation"),
+                    new UnlockGoal("unlock-debug", "Unlock Debug", "debug"),
+                    new CodeGoal(
+                        "code-time",
+                        "Measure time with get_time() or get_tick_count()",
+                        CodeCheck.Any(CodeCheck.Call("get_time"), CodeCheck.Call("get_tick_count"))),
+                    new CodeGoal("code-simulate", "Run a headless simulation", CodeCheck.Call("simulate")),
+                    new CodeGoal("code-changed", "Change your code for this lesson", CodeCheck.ChangedCode())
+                },
+                "lesson-21"),
+
+            new LessonDefinition(
+                22,
+                "Part 7 · Endgame",
+                "Leaderboard and optimization",
+                "The Leaderboard runs timed reset challenges. `leaderboard_run()` starts a board from code without destroying your save.",
+                "Unlock Leaderboard, call `leaderboard_run()`, and change your code for the lesson.",
+                new[]
+                {
+                    "Buy Leaderboard, then start a board with `leaderboard_run(Leaderboards.Fastest_Reset, \"script.py\", 1)`.",
+                    "Measure a baseline, change one thing, and compare the numbers."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-leaderboard", "Unlock Leaderboard", "leaderboard"),
+                    new CodeGoal(
+                        "code-leaderboard",
+                        "Start a timed run with leaderboard_run()",
+                        CodeCheck.Call("leaderboard_run")),
+                    new CodeGoal("code-changed", "Change your code for this lesson", CodeCheck.ChangedCode())
+                },
+                "lesson-22"),
+
+            new LessonDefinition(
+                23,
+                "Part 7 · Endgame",
+                "Graduation project: full automation",
+                "Combine configuration, resource farms, an unlock engine, and a main loop that buys its own upgrades.",
+                "Use `unlock()`, crop and loop constructs, and unlock at least 3 new things after starting this lesson.",
+                new[]
+                {
+                    "Keep an unlock target list and a mixed farm that grows the resources each target needs.",
+                    "Retry `unlock()` when the cost changes between checks, and keep the automation loop running."
+                },
+                new GoalDefinition[]
+                {
+                    new CodeGoal("code-unlock", "Buy upgrades with unlock()", CodeCheck.Call("unlock")),
+                    new CodeGoal(
+                        "code-loop",
+                        "Automate with a loop (while or for)",
+                        CodeCheck.Any(CodeCheck.Keyword("while"), CodeCheck.Keyword("for"))),
+                    new CodeGoal("code-plant", "Grow crops with plant()", CodeCheck.Call("plant")),
+                    new UnlockedCountDeltaGoal("state-unlocked-count", "Unlock at least 3 new things", 3)
+                },
+                "lesson-23")
         };
 
         public static LessonDefinition? Get(int id)

@@ -557,4 +557,40 @@ public sealed class LessonEvaluatorTests
         Assert.Contains("main.py:2", found.Goals.Single(g => g.Id == "code-if").Detail);
         Assert.Contains("not found", missing.Goals.Single(g => g.Id == "code-if").Detail);
     }
+
+    [Fact]
+    public void UnlockedCountDeltaGoalRequiresIncreaseAfterBaseline()
+    {
+        // Precondition.
+        var baseline = new SaveSnapshot { UnlocksRecognized = true };
+        baseline.Unlocks["loops"] = 1;
+        var current = new SaveSnapshot { UnlocksRecognized = true };
+        current.Unlocks["loops"] = 1;
+        current.Unlocks["plant"] = 1;
+        current.Unlocks["carrots"] = 1;
+        current.Unlocks["speed"] = 1;
+        var goal = new UnlockedCountDeltaGoal("unlocked", "Unlock 3 more things", 3);
+
+        // Under test.
+        var result = goal.Evaluate(new LessonContext { Baseline = baseline, Current = current });
+
+        // Postcondition.
+        Assert.True(result.Satisfied);
+        Assert.Contains("1 -> 4", result.Detail);
+    }
+
+    [Fact]
+    public void UnlockedCountDeltaGoalUnavailableWhenUnlocksUnrecognized()
+    {
+        // Precondition.
+        var snapshot = new SaveSnapshot { UnlocksRecognized = false };
+        var goal = new UnlockedCountDeltaGoal("unlocked", "Unlock 3 more things", 3);
+
+        // Under test.
+        var result = goal.Evaluate(new LessonContext { Baseline = snapshot, Current = snapshot });
+
+        // Postcondition.
+        Assert.False(result.Satisfied);
+        Assert.Contains("unavailable", result.Detail);
+    }
 }

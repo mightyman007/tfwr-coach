@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using TFWRCoach.Core.Code;
 using TFWRCoach.Core.Lessons;
 using Xunit;
@@ -102,6 +103,74 @@ public sealed class CodeScannerTests
         Assert.True(satisfied);
         Assert.True(CodeCheck.Any(CodeCheck.Call("get_world_size"), CodeCheck.Call("get_pos_y"))
             .IsSatisfied(report, codeChanged: false) == false);
+    }
+
+    [Fact]
+    public void FindsSimpleAssignmentAndShowsLine()
+    {
+        // Precondition.
+        var report = ReportFor("# count = 5\ncount = 0\n");
+
+        // Under test.
+        var sites = report.FindAssignmentSites().ToList();
+
+        // Postcondition.
+        Assert.True(report.HasAssignment());
+        Assert.Contains("main.py:2", sites.Select(s => s.FileName + ":" + s.Line));
+    }
+
+    [Fact]
+    public void AssignmentRejectsComparisonsKeywordArgsCompoundAndForTargets()
+    {
+        // Precondition.
+        var comparisons = ReportFor("if count == 1:\n    pass\nif count != 2:\n    pass\nif count <= 3:\n    pass\nif count >= 4:\n    pass\n");
+        var keywordArg = ReportFor("def f(x=1):\n    return g(y=2)\n");
+        var compound = ReportFor("count += 1\ncount -= 1\n");
+        var forLoop = ReportFor("for x in range(3):\n    pass\n");
+
+        // Under test / Postcondition.
+        Assert.False(comparisons.HasAssignment());
+        Assert.False(keywordArg.HasAssignment());
+        Assert.False(compound.HasAssignment());
+        Assert.False(forLoop.HasAssignment());
+    }
+
+    [Fact]
+    public void FindsDefinedFunctionAndCallButNotDefinitionOrRecursionAlone()
+    {
+        // Precondition.
+        var definitionOnly = ReportFor("def celebrate():\n    do_a_flip()\n");
+        var recursionOnly = ReportFor("def foo():\n    foo()\n");
+        var called = ReportFor("def foo():\n    pass\nfoo()\n");
+
+        // Under test.
+        var calledSites = called.FindDefinedFunctionCallSites().ToList();
+
+        // Postcondition.
+        Assert.False(definitionOnly.HasDefinedFunctionCall());
+        Assert.False(recursionOnly.HasDefinedFunctionCall());
+        Assert.True(called.HasDefinedFunctionCall());
+        Assert.Contains("main.py:3", calledSites.Select(s => s.FileName + ":" + s.Line));
+    }
+
+    [Fact]
+    public void FindsDefinedFunctionCalledFromAnotherFile()
+    {
+        // Precondition.
+        var report = new CodeReport();
+        var helper = new CodeFileReport { FileName = "helpers.py" };
+        helper.Tokens.AddRange(CodeScanner.Tokenize("def harvest_n(n):\n    pass\n"));
+        report.Files.Add(helper);
+        var main = new CodeFileReport { FileName = "main.py" };
+        main.Tokens.AddRange(CodeScanner.Tokenize("harvest_n(3)\n"));
+        report.Files.Add(main);
+
+        // Under test.
+        var sites = report.FindDefinedFunctionCallSites().ToList();
+
+        // Postcondition.
+        Assert.True(report.HasDefinedFunctionCall());
+        Assert.Contains("main.py:1", sites.Select(s => s.FileName + ":" + s.Line));
     }
 
     [Fact]

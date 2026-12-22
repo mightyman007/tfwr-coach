@@ -206,53 +206,238 @@ namespace TFWRCoach.Core.Code
 
         public bool HasListLiteral()
         {
+            return FindListLiteralSites().Any();
+        }
+
+        public IEnumerable<(string FileName, int Line)> FindListLiteralSites()
+        {
             foreach (var file in Files)
             {
                 var tokens = Significant(file);
                 for (var i = 0; i < tokens.Count; i++)
                 {
-                    if (tokens[i].Kind != CodeTokenKind.Punctuation || tokens[i].Text != "[")
+                    if (IsListLiteralAt(tokens, i))
                     {
-                        continue;
-                    }
-
-                    if (i == 0)
-                    {
-                        return true;
-                    }
-
-                    var previous = tokens[i - 1];
-                    var wordBefore = previous.Kind == CodeTokenKind.Identifier ? previous.Text : "";
-                    var keywordBefore = wordBefore == "in" || wordBefore == "return" ||
-                                        wordBefore == "if" || wordBefore == "elif" ||
-                                        wordBefore == "while" || wordBefore == "for" ||
-                                        wordBefore == "and" || wordBefore == "or" ||
-                                        wordBefore == "not" || wordBefore == "else";
-                    var isIndexing = !keywordBefore && (
-                        previous.Kind == CodeTokenKind.Identifier ||
-                        previous.Kind == CodeTokenKind.Number ||
-                        previous.Kind == CodeTokenKind.String ||
-                        previous.Text == ")" ||
-                        previous.Text == "]" ||
-                        previous.Text == "}");
-                    if (!isIndexing)
-                    {
-                        return true;
+                        yield return (file.FileName, tokens[i].Line);
                     }
                 }
             }
+        }
 
-            return false;
+        private static bool IsListLiteralAt(List<CodeToken> tokens, int i)
+        {
+            if (tokens[i].Kind != CodeTokenKind.Punctuation || tokens[i].Text != "[")
+            {
+                return false;
+            }
+
+            if (i == 0)
+            {
+                return true;
+            }
+
+            var previous = tokens[i - 1];
+            var wordBefore = previous.Kind == CodeTokenKind.Identifier ? previous.Text : "";
+            var keywordBefore = wordBefore == "in" || wordBefore == "return" ||
+                                wordBefore == "if" || wordBefore == "elif" ||
+                                wordBefore == "while" || wordBefore == "for" ||
+                                wordBefore == "and" || wordBefore == "or" ||
+                                wordBefore == "not" || wordBefore == "else";
+            var isIndexing = !keywordBefore && (
+                previous.Kind == CodeTokenKind.Identifier ||
+                previous.Kind == CodeTokenKind.Number ||
+                previous.Kind == CodeTokenKind.String ||
+                previous.Text == ")" ||
+                previous.Text == "]" ||
+                previous.Text == "}");
+            return !isIndexing;
         }
 
         public bool HasDictLiteral()
         {
-            return AllTokens.Any(t => t.Kind == CodeTokenKind.Punctuation && t.Text == "{");
+            return FindPunctuationSites("{").Any();
         }
 
         public bool HasModulo()
         {
-            return AllTokens.Any(t => t.Kind == CodeTokenKind.Punctuation && t.Text == "%");
+            return FindPunctuationSites("%").Any();
+        }
+
+        public IEnumerable<(string FileName, int Line)> FindPunctuationSites(string text)
+        {
+            foreach (var file in Files)
+            {
+                foreach (var token in file.Tokens)
+                {
+                    if (token.Kind == CodeTokenKind.Punctuation &&
+                        string.Equals(token.Text, text, StringComparison.Ordinal))
+                    {
+                        yield return (file.FileName, token.Line);
+                    }
+                }
+            }
+        }
+
+        public bool HasAssignment()
+        {
+            return FindAssignmentSites().Any();
+        }
+
+        public IEnumerable<(string FileName, int Line)> FindAssignmentSites()
+        {
+            foreach (var file in Files)
+            {
+                var tokens = Significant(file);
+                var depth = 0;
+                for (var i = 0; i < tokens.Count; i++)
+                {
+                    var token = tokens[i];
+                    if (token.Kind == CodeTokenKind.Punctuation)
+                    {
+                        if (token.Text == "(" || token.Text == "[" || token.Text == "{")
+                        {
+                            depth++;
+                        }
+                        else if (token.Text == ")" || token.Text == "]" || token.Text == "}")
+                        {
+                            depth = Math.Max(0, depth - 1);
+                        }
+
+                        continue;
+                    }
+
+                    if (depth != 0 || token.Kind != CodeTokenKind.Identifier ||
+                        IsAssignmentBlockedWord(token.Text))
+                    {
+                        continue;
+                    }
+
+                    if (i + 2 >= tokens.Count ||
+                        tokens[i + 1].Kind != CodeTokenKind.Punctuation ||
+                        tokens[i + 1].Text != "=")
+                    {
+                        continue;
+                    }
+
+                    if (tokens[i + 2].Kind == CodeTokenKind.Punctuation && tokens[i + 2].Text == "=")
+                    {
+                        continue;
+                    }
+
+                    yield return (file.FileName, token.Line);
+                }
+            }
+        }
+
+        private static bool IsAssignmentBlockedWord(string text)
+        {
+            switch (text)
+            {
+                case "if":
+                case "elif":
+                case "else":
+                case "while":
+                case "for":
+                case "def":
+                case "return":
+                case "import":
+                case "from":
+                case "pass":
+                case "and":
+                case "or":
+                case "not":
+                case "in":
+                case "is":
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
+        public bool HasDefinedFunctionCall()
+        {
+            return FindDefinedFunctionCallSites().Any();
+        }
+
+        public IEnumerable<(string FileName, int Line)> FindDefinedFunctionCallSites()
+        {
+            var definedNames = new HashSet<string>(StringComparer.Ordinal);
+            var tokenCache = new Dictionary<CodeFileReport, List<CodeToken>>();
+            var definitionRanges = new Dictionary<string, List<(CodeFileReport File, int Start, int End)>>(
+                StringComparer.Ordinal);
+
+            foreach (var file in Files)
+            {
+                var tokens = Significant(file);
+                tokenCache[file] = tokens;
+                for (var i = 0; i < tokens.Count - 1; i++)
+                {
+                    if (tokens[i].Kind != CodeTokenKind.Identifier ||
+                        tokens[i].Text != "def" ||
+                        tokens[i + 1].Kind != CodeTokenKind.Identifier)
+                    {
+                        continue;
+                    }
+
+                    var name = tokens[i + 1].Text;
+                    definedNames.Add(name);
+                    var indent = tokens[i].Column;
+                    var defLine = tokens[i].Line;
+                    var end = tokens.Count;
+                    for (var j = i + 2; j < tokens.Count; j++)
+                    {
+                        if (tokens[j].Line > defLine && tokens[j].Column <= indent)
+                        {
+                            end = j;
+                            break;
+                        }
+                    }
+
+                    if (!definitionRanges.TryGetValue(name, out var ranges))
+                    {
+                        ranges = new List<(CodeFileReport, int, int)>();
+                        definitionRanges[name] = ranges;
+                    }
+
+                    ranges.Add((file, i, end));
+                }
+            }
+
+            foreach (var file in Files)
+            {
+                var tokens = tokenCache[file];
+                for (var i = 0; i < tokens.Count - 1; i++)
+                {
+                    if (!IsCallAt(tokens, i, tokens[i].Kind == CodeTokenKind.Identifier ? tokens[i].Text : ""))
+                    {
+                        continue;
+                    }
+
+                    var name = tokens[i].Text;
+                    if (!definedNames.Contains(name))
+                    {
+                        continue;
+                    }
+
+                    var insideOwnDefinition = false;
+                    if (definitionRanges.TryGetValue(name, out var ranges))
+                    {
+                        foreach (var range in ranges)
+                        {
+                            if (range.File == file && i >= range.Start && i < range.End)
+                            {
+                                insideOwnDefinition = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!insideOwnDefinition)
+                    {
+                        yield return (file.FileName, tokens[i].Line);
+                    }
+                }
+            }
         }
 
         public IEnumerable<CodeToken> FindTokens(CodeTokenKind kind, string text)
