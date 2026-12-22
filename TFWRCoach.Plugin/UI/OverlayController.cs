@@ -20,8 +20,10 @@ namespace TFWRCoach.Plugin
         private ManualLogSource? _log;
         private Canvas? _canvas;
         private RectTransform? _panelRect;
+        private RectTransform? _badgeRect;
         private GameObject? _panelGo;
         private GameObject? _badgeGo;
+        private GameObject? _ownedEventSystem;
         private CanvasGroup? _panelGroup;
         private Text? _headerText;
         private Text? _titleText;
@@ -41,8 +43,8 @@ namespace TFWRCoach.Plugin
         private bool _hintsVisible;
         private bool _inputWarningLogged;
         private float _lastRefresh;
-        private int _lastLessonId = -1;
-        private int _lastCompleted = -1;
+        private float _createdAt;
+        private float _nextEventSystemCheck;
 
         private static readonly Color PanelColor = new Color(0.055f, 0.10f, 0.075f, 0.97f);
         private static readonly Color HeaderColor = new Color(0.09f, 0.16f, 0.12f, 0.98f);
@@ -58,8 +60,8 @@ namespace TFWRCoach.Plugin
             _session = session;
             _log = log;
             _visible = config.ShowOnStart.Value;
+            _createdAt = Time.unscaledTime;
 
-            EnsureEventSystem();
             BuildUi();
             _session.Refresh(force: true);
             ApplyVisibility();
@@ -75,6 +77,8 @@ namespace TFWRCoach.Plugin
                 return;
             }
 
+            SyncEventSystem();
+
             try
             {
                 if (Input.GetKeyDown(_config.ToggleKey.Value))
@@ -82,7 +86,7 @@ namespace TFWRCoach.Plugin
                     ToggleVisible();
                 }
 
-                if (_visible)
+                if (_visible && !_collapsed)
                 {
                     if (Input.GetKeyDown(KeyCode.F6))
                     {
@@ -107,6 +111,12 @@ namespace TFWRCoach.Plugin
                     _inputWarningLogged = true;
                     _log?.LogWarning("Legacy Input is unavailable; F8 toggle disabled. " + ex.GetType().Name);
                 }
+            }
+
+            if (_visible && !_collapsed)
+            {
+                ClampPanel();
+                PositionBadge();
             }
 
             if (!_visible || _session == null)
@@ -135,6 +145,12 @@ namespace TFWRCoach.Plugin
                 {
                     // Config writes must never crash shutdown.
                 }
+            }
+
+            if (_ownedEventSystem != null)
+            {
+                Destroy(_ownedEventSystem);
+                _ownedEventSystem = null;
             }
 
             foreach (var texture in _textures)
@@ -172,15 +188,76 @@ namespace TFWRCoach.Plugin
             _badgeGo.SetActive(showBadge);
         }
 
-        private void EnsureEventSystem()
+        private void SyncEventSystem()
         {
-            if (EventSystem.current != null)
+            var current = EventSystem.current;
+            if (current != null)
+            {
+                if (_ownedEventSystem != null && current.gameObject != _ownedEventSystem)
+                {
+                    Destroy(_ownedEventSystem);
+                    _ownedEventSystem = null;
+                    return;
+                }
+
+                if (_ownedEventSystem != null && Time.unscaledTime >= _nextEventSystemCheck)
+                {
+                    _nextEventSystemCheck = Time.unscaledTime + 0.5f;
+                    var foreign = FindForeignEventSystem();
+                    if (foreign != null)
+                    {
+                        EventSystem.current = foreign;
+                        Destroy(_ownedEventSystem);
+                        _ownedEventSystem = null;
+                    }
+                }
+
+                return;
+            }
+
+            if (_ownedEventSystem != null)
+            {
+                Destroy(_ownedEventSystem);
+                _ownedEventSystem = null;
+            }
+
+            var existing = FindForeignEventSystem();
+            if (existing != null)
+            {
+                EventSystem.current = existing;
+                return;
+            }
+
+            if (Time.unscaledTime - _createdAt < 0.5f)
             {
                 return;
             }
 
-            var es = new GameObject("TFWRCoach_EventSystem", typeof(EventSystem), typeof(StandaloneInputModule));
-            DontDestroyOnLoad(es);
+            _ownedEventSystem = new GameObject(
+                "TFWRCoach_EventSystem",
+                typeof(EventSystem),
+                typeof(StandaloneInputModule));
+            DontDestroyOnLoad(_ownedEventSystem);
+        }
+
+        private EventSystem? FindForeignEventSystem()
+        {
+            foreach (var es in Resources.FindObjectsOfTypeAll<EventSystem>())
+            {
+                if (es == null || (_ownedEventSystem != null && es.gameObject == _ownedEventSystem))
+                {
+                    continue;
+                }
+
+                if (es.gameObject.scene.IsValid() &&
+                    es.gameObject.activeInHierarchy &&
+                    es.isActiveAndEnabled)
+                {
+                    return es;
+                }
+            }
+
+            return null;
         }
 
         private Font GetFont()
@@ -289,14 +366,14 @@ namespace TFWRCoach.Plugin
             _panelRect.localScale = new Vector3(scale, scale, 1f);
 
             BuildHeader(_panelGo.transform);
-            _titleText = CreateText(_panelGo.transform, "Title", "", 22, Gold, FontStyle.Bold, 30);
-            _recapText = CreateText(_panelGo.transform, "Recap", "", 14, Cream, FontStyle.Normal, 72);
-            _goalsText = CreateText(_panelGo.transform, "Goals", "", 14, Cream, FontStyle.Normal, 172);
-            _hintsText = CreateText(_panelGo.transform, "Hints", "", 12, new Color(0.92f, 0.83f, 0.62f, 1f), FontStyle.Italic, 74);
+            _titleText = CreateText(_panelGo.transform, "Title", "", 22, Gold, FontStyle.Bold);
+            _recapText = CreateText(_panelGo.transform, "Recap", "", 14, Cream, FontStyle.Normal);
+            _goalsText = CreateText(_panelGo.transform, "Goals", "", 14, Cream, FontStyle.Normal);
+            _hintsText = CreateText(_panelGo.transform, "Hints", "", 12, new Color(0.92f, 0.83f, 0.62f, 1f), FontStyle.Italic);
             _hintsText.gameObject.SetActive(false);
-            _statusText = CreateText(_panelGo.transform, "Status", "", 12, Cream, FontStyle.Bold, 24);
+            _statusText = CreateText(_panelGo.transform, "Status", "", 12, Cream, FontStyle.Bold);
             BuildButtons(_panelGo.transform);
-            _footerText = CreateText(_panelGo.transform, "Footer", "", 10, Muted, FontStyle.Normal, 16);
+            _footerText = CreateText(_panelGo.transform, "Footer", "", 10, Muted, FontStyle.Normal);
         }
 
         private void BuildHeader(Transform parent)
@@ -320,7 +397,7 @@ namespace TFWRCoach.Plugin
             element.preferredHeight = 26f;
             element.flexibleWidth = 1f;
 
-            _headerText = CreateText(header.transform, "HeaderText", "TFWR COACH", 14, Gold, FontStyle.Bold, 22);
+            _headerText = CreateText(header.transform, "HeaderText", "TFWR COACH", 14, Gold, FontStyle.Bold);
             _headerText.alignment = TextAnchor.MiddleLeft;
             _headerText.GetComponent<LayoutElement>().flexibleWidth = 1f;
 
@@ -367,6 +444,7 @@ namespace TFWRCoach.Plugin
             _badgeGo = new GameObject("TFWRCoach_Badge", typeof(RectTransform), typeof(Image), typeof(Button), typeof(Outline));
             _badgeGo.transform.SetParent(canvasTransform, false);
             var rect = _badgeGo.GetComponent<RectTransform>();
+            _badgeRect = rect;
             rect.anchorMin = new Vector2(0f, 1f);
             rect.anchorMax = new Vector2(0f, 1f);
             rect.pivot = new Vector2(0f, 1f);
@@ -393,7 +471,7 @@ namespace TFWRCoach.Plugin
                 UpdateUi();
             });
 
-            _badgeText = CreateText(_badgeGo.transform, "BadgeText", "TFWR Coach", 13, Gold, FontStyle.Bold, 28);
+            _badgeText = CreateText(_badgeGo.transform, "BadgeText", "TFWR Coach", 13, Gold, FontStyle.Bold);
             _badgeText.alignment = TextAnchor.MiddleCenter;
             var textRect = _badgeText.GetComponent<RectTransform>();
             textRect.anchorMin = Vector2.zero;
@@ -421,7 +499,7 @@ namespace TFWRCoach.Plugin
             return row.GetComponent<RectTransform>();
         }
 
-        private Text CreateText(Transform parent, string name, string text, int size, Color color, FontStyle style, float preferredHeight)
+        private Text CreateText(Transform parent, string name, string text, int size, Color color, FontStyle style)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(Text), typeof(LayoutElement));
             go.transform.SetParent(parent, false);
@@ -438,7 +516,7 @@ namespace TFWRCoach.Plugin
             uiText.lineSpacing = 1.05f;
             uiText.text = text;
             var element = go.GetComponent<LayoutElement>();
-            element.preferredHeight = preferredHeight;
+            element.preferredHeight = -1f;
             element.flexibleWidth = 1f;
             return uiText;
         }
@@ -609,13 +687,54 @@ namespace TFWRCoach.Plugin
                 }
             }
 
-            if (_lastLessonId != lesson.Id || _lastCompleted != _session.CompletedCount || completed)
+            LayoutRebuilder.ForceRebuildLayoutImmediate(_panelRect);
+            ClampPanel();
+            PositionBadge();
+        }
+
+        private void ClampPanel()
+        {
+            if (_panelRect == null || _canvas == null)
             {
-                _lastLessonId = lesson.Id;
-                _lastCompleted = _session.CompletedCount;
+                return;
             }
 
-            LayoutRebuilder.ForceRebuildLayoutImmediate(_panelRect);
+            var canvasRect = _canvas.GetComponent<RectTransform>();
+            if (canvasRect == null)
+            {
+                return;
+            }
+
+            var scale = Mathf.Max(0.01f, _panelRect.localScale.x);
+            var width = _panelRect.rect.width * scale;
+            var height = _panelRect.rect.height * scale;
+            var maxX = Mathf.Max(0f, canvasRect.rect.width - width);
+            var maxY = Mathf.Max(0f, canvasRect.rect.height - height);
+            var pos = _panelRect.anchoredPosition;
+            pos.x = Mathf.Clamp(pos.x, 0f, maxX);
+            pos.y = Mathf.Clamp(pos.y, -maxY, 0f);
+            _panelRect.anchoredPosition = pos;
+        }
+
+        private void PositionBadge()
+        {
+            if (_badgeRect == null || _panelRect == null || _canvas == null)
+            {
+                return;
+            }
+
+            var canvasRect = _canvas.GetComponent<RectTransform>();
+            if (canvasRect == null)
+            {
+                return;
+            }
+
+            var pos = _panelRect.anchoredPosition;
+            var maxX = Mathf.Max(0f, canvasRect.rect.width - _badgeRect.rect.width);
+            var maxY = Mathf.Max(0f, canvasRect.rect.height - _badgeRect.rect.height);
+            pos.x = Mathf.Clamp(pos.x, 0f, maxX);
+            pos.y = Mathf.Clamp(pos.y, -maxY, 0f);
+            _badgeRect.anchoredPosition = pos;
         }
 
         private string BuildGoalsText()
@@ -691,7 +810,7 @@ namespace TFWRCoach.Plugin
                 return;
             }
 
-            var scale = _canvas.scaleFactor * Mathf.Max(0.01f, _target.localScale.x);
+            var scale = Mathf.Max(0.01f, _canvas.scaleFactor);
             _target.anchoredPosition += eventData.delta / scale;
             Clamp();
         }

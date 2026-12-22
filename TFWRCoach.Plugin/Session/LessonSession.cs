@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
+using System.Text;
 using BepInEx.Logging;
 using TFWRCoach.Core.Code;
 using TFWRCoach.Core.Lessons;
@@ -18,6 +20,8 @@ namespace TFWRCoach.Plugin.Session
         private readonly CodeScanner _scanner = new CodeScanner();
         private readonly ManualLogSource _log;
         private string _lastSaveKey = "";
+        private string _lastGainsKey = "";
+        private string _cacheSignature = "";
 
         public LessonSession(ProgressStore progress, IEnumerable<LessonDefinition> lessons, ManualLogSource log)
         {
@@ -73,28 +77,109 @@ namespace TFWRCoach.Plugin.Session
                 {
                     Error = string.IsNullOrEmpty(discovery.Error) ? "No save found." : discovery.Error;
                     Evaluation = new LessonEvaluation { LessonId = LessonId };
+                    Snapshot = new SaveSnapshot();
+                    Code = new CodeReport();
+                    _lastSaveKey = "";
+                    _lastGainsKey = "";
+                    _cacheSignature = "";
                     return;
                 }
 
                 var active = discovery.Active;
                 LastSaveWriteUtc = active.LastWriteUtc;
-                Snapshot = _parser.ParseFile(active.SaveJsonPath);
-                Code = _scanner.ScanDirectory(active.Path);
-                Error = Snapshot.ParseError;
 
-                EnsureActivated(active, Snapshot, Code);
+                var key = active.Path + "|" + active.Name;
+                if (!string.Equals(key, _lastSaveKey, StringComparison.Ordinal))
+                {
+                    _lastSaveKey = key;
+                    _lastGainsKey = "";
+                    _cacheSignature = "";
+                    var savedLesson = _progress.GetSelectedLesson(active.Path, active.Name);
+                    if (savedLesson != 0 && _lessons.Any(l => l.Id == savedLesson))
+                    {
+                        LessonId = savedLesson;
+                    }
+
+                    _log.LogInfo("TFWR Coach tracking save " + active.Name);
+                }
+
+                var signature = BuildSignature(active);
+                if (force ||
+                    !string.Equals(signature, _cacheSignature, StringComparison.Ordinal) ||
+                    !string.Equals(Snapshot.SavePath, active.Path, StringComparison.Ordinal))
+                {
+                    Snapshot = _parser.ParseFile(active.SaveJsonPath);
+                    var scanned = _scanner.ScanDirectory(active.Path);
+                    if (scanned.HasReadErrors && Code.Files.Count > 0 && !Code.HasReadErrors)
+                    {
+                        _log.LogWarning(
+                            "Keeping last readable code snapshot; scanner warnings: " +
+                            string.Join("; ", scanned.Warnings));
+                    }
+                    else
+                    {
+                        Code = scanned;
+                    }
+
+                    _cacheSignature = signature;
+                }
+
+                var refreshError = Snapshot.ParseError;
+                if (refreshError == null && !Snapshot.InventoryRecognized)
+                {
+                    refreshError = "Waiting for inventory data in save.json (goals need a recognized inventory).";
+                }
+
+                var activationError = EnsureActivated(active, Snapshot, Code);
+                if (activationError != null)
+                {
+                    refreshError = refreshError == null ? activationError : refreshError;
+                }
+
                 var state = _progress.GetLesson(active.Path, active.Name, LessonId);
                 if (state == null)
                 {
                     Evaluation = new LessonEvaluation { LessonId = LessonId };
+                    Error = refreshError;
                     return;
                 }
 
                 var baseline = state.ToBaselineSnapshot(active.Path, active.Name);
-                var codeChanged = !string.Equals(
-                    state.BaselineCodeHash ?? "",
-                    Code.CombinedHash ?? "",
-                    StringComparison.OrdinalIgnoreCase);
+                var codeChanged = !Code.HasReadErrors &&
+                    !string.Equals(
+                        state.BaselineCodeHash ?? "",
+                        Code.CombinedHash ?? "",
+                        StringComparison.OrdinalIgnoreCase);
+
+                Dictionary<string, double>? gains = null;
+                if (Snapshot.ParseError == null && Snapshot.InventoryRecognized && !state.Completed)
+                {
+                    var gainsKey = key + "|" + LessonId;
+                    try
+                    {
+                        if (!string.Equals(_lastGainsKey, gainsKey, StringComparison.Ordinal))
+                        {
+                            _progress.SyncLessonInventory(active.Path, active.Name, LessonId, Snapshot);
+                            _lastGainsKey = gainsKey;
+                        }
+
+                        var updated = _progress.UpdateGains(active.Path, active.Name, LessonId, Snapshot);
+                        if (updated?.CumulativeGains != null)
+                        {
+                            gains = new Dictionary<string, double>(
+                                updated.CumulativeGains, StringComparer.OrdinalIgnoreCase);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        if (refreshError == null)
+                        {
+                            refreshError = "Could not save progress: " + ex.Message;
+                        }
+
+                        _log.LogWarning("Could not update progress: " + ex.Message);
+                    }
+                }
 
                 var evaluation = _evaluator.Evaluate(
                     CurrentLesson,
@@ -103,13 +188,26 @@ namespace TFWRCoach.Plugin.Session
                         Baseline = baseline,
                         Current = Snapshot,
                         Code = Code,
-                        CodeChangedSinceBaseline = codeChanged
+                        CodeChangedSinceBaseline = codeChanged,
+                        Gains = gains
                     });
 
                 if (evaluation.Complete && !state.Completed)
                 {
-                    _progress.CompleteLesson(active.Path, active.Name, LessonId);
-                    state.Completed = true;
+                    try
+                    {
+                        _progress.CompleteLesson(active.Path, active.Name, LessonId);
+                        state.Completed = true;
+                    }
+                    catch (Exception ex)
+                    {
+                        if (refreshError == null)
+                        {
+                            refreshError = "Could not save progress: " + ex.Message;
+                        }
+
+                        _log.LogWarning("Could not save lesson completion: " + ex.Message);
+                    }
                 }
 
                 if (state.Completed)
@@ -118,13 +216,7 @@ namespace TFWRCoach.Plugin.Session
                 }
 
                 Evaluation = evaluation;
-
-                var key = active.Path + "|" + active.Name;
-                if (!string.Equals(key, _lastSaveKey, StringComparison.Ordinal))
-                {
-                    _lastSaveKey = key;
-                    _log.LogInfo("TFWR Coach tracking save " + active.Name);
-                }
+                Error = refreshError;
             }
             catch (Exception ex)
             {
@@ -133,22 +225,34 @@ namespace TFWRCoach.Plugin.Session
             }
         }
 
-        private void EnsureActivated(SaveFolderInfo active, SaveSnapshot snapshot, CodeReport code)
+        private string? EnsureActivated(SaveFolderInfo active, SaveSnapshot snapshot, CodeReport code)
         {
             var state = _progress.GetLesson(active.Path, active.Name, LessonId);
-            if (state != null)
+            if (state != null && (state.Completed || state.BaselineInventoryRecognized))
             {
-                return;
+                return null;
+            }
+
+            if (snapshot.ParseError != null || !snapshot.InventoryRecognized || code.HasReadErrors)
+            {
+                return null;
             }
 
             try
             {
-                _progress.ActivateLesson(active.Path, active.Name, LessonId, snapshot, code.CombinedHash);
+                _progress.ActivateLesson(
+                    active.Path,
+                    active.Name,
+                    LessonId,
+                    snapshot,
+                    code.CombinedHash,
+                    force: state != null);
+                return null;
             }
             catch (Exception ex)
             {
-                Error = "Could not save progress: " + ex.Message;
-                _log.LogWarning(ex.ToString());
+                _log.LogWarning("Could not activate lesson " + LessonId + ": " + ex);
+                return "Could not save progress: " + ex.Message;
             }
         }
 
@@ -160,12 +264,30 @@ namespace TFWRCoach.Plugin.Session
             }
 
             LessonId = id;
+            if (HasSave)
+            {
+                try
+                {
+                    _progress.SetSelectedLesson(Discovery.Active!.Path, Discovery.Active.Name, id);
+                }
+                catch (Exception ex)
+                {
+                    _log.LogWarning("Could not save selected lesson: " + ex.Message);
+                }
+            }
+
             Refresh(force: true);
         }
 
         public void Replay()
         {
             if (!HasSave)
+            {
+                return;
+            }
+
+            Refresh(force: true);
+            if (!HasSave || Snapshot.ParseError != null || !Snapshot.InventoryRecognized)
             {
                 return;
             }
@@ -178,6 +300,7 @@ namespace TFWRCoach.Plugin.Session
                     LessonId,
                     Snapshot,
                     Code.CombinedHash);
+                _lastGainsKey = "";
             }
             catch (Exception ex)
             {
@@ -186,6 +309,35 @@ namespace TFWRCoach.Plugin.Session
             }
 
             Refresh(force: true);
+        }
+
+        private static string BuildSignature(SaveFolderInfo active)
+        {
+            var builder = new StringBuilder();
+            try
+            {
+                var saveInfo = new FileInfo(active.SaveJsonPath);
+                builder.Append(saveInfo.Exists ? saveInfo.LastWriteTimeUtc.Ticks : 0)
+                    .Append(':')
+                    .Append(saveInfo.Exists ? saveInfo.Length : 0);
+
+                foreach (var file in active.CodeFiles.OrderBy(f => f, StringComparer.OrdinalIgnoreCase))
+                {
+                    var info = new FileInfo(file);
+                    builder.Append('|')
+                        .Append(Path.GetFileName(file))
+                        .Append(':')
+                        .Append(info.Exists ? info.LastWriteTimeUtc.Ticks : 0)
+                        .Append(':')
+                        .Append(info.Exists ? info.Length : 0);
+                }
+            }
+            catch (Exception ex)
+            {
+                return "error:" + ex.GetType().Name + ":" + DateTime.UtcNow.Ticks;
+            }
+
+            return builder.ToString();
         }
     }
 }

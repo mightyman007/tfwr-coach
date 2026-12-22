@@ -1,8 +1,18 @@
 # Phase 1 — In-Game Test Results
 
-Build: `v0.1.0` (commit at time of test). Environment: Proton Experimental, Unity 6000.0.43f1, BepInEx 5.4.23.2.
+Build: `v0.1.1` (fixes released after Opus 5.5 review; initial `v0.1.0` test evidence retained below). Environment: Proton Experimental, Unity 6000.0.43f1, BepInEx 5.4.23.2.
 
-## Verified
+## Verified (v0.1.1)
+
+- BepInEx loads the plugin with `WINEDLLOVERRIDES="winhttp=n,b"`; log has no EventSystem/input errors.
+- Dynamic content-height layout: lesson cards grow/shrink with goals and hints on lessons 1–3, with no goal/hint overlap (screenshots on lessons 1, 2 with hints, 3).
+- `F9`/`F7` navigate; selected lesson is saved per save (`SelectedLessonId`) and restored to lesson 3 after a full restart.
+- `F6` hints, `F8` hide/show verified.
+- Goal detail shows cumulative gains (`gained +0 / need +…`).
+- Player `.py` files remain byte-identical; plugin writes only its config/progress files.
+- Unit tests 36/36: gain/spending, lesson-switch sync, selected lesson, baseline retake, evaluator, scanner/parser/progress regression.
+
+## Verified previously under v0.1.0
 
 - BepInEx loads the plugin with `WINEDLLOVERRIDES="winhttp=n,b"`.
 - uGUI HUD renders on the game main menu with the real save:

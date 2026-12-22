@@ -23,6 +23,10 @@ namespace TFWRCoach.Core.Progress
         public int? BaselineDroneX { get; set; }
         public int? BaselineDroneY { get; set; }
         public bool BaselineInventoryRecognized { get; set; }
+        public Dictionary<string, double> CumulativeGains { get; set; } =
+            new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, double> LastInventory { get; set; } =
+            new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
         public SaveSnapshot ToBaselineSnapshot(string savePath, string saveName)
         {
@@ -53,6 +57,7 @@ namespace TFWRCoach.Core.Progress
     {
         public string SaveName { get; set; } = "";
         public string SavePath { get; set; } = "";
+        public int SelectedLessonId { get; set; }
         public Dictionary<int, LessonProgressState> Lessons { get; set; } =
             new Dictionary<int, LessonProgressState>();
     }
@@ -113,6 +118,29 @@ namespace TFWRCoach.Core.Progress
             }
         }
 
+        public int GetSelectedLesson(string savePath, string saveName)
+        {
+            lock (_gate)
+            {
+                return GetSave(savePath, saveName).SelectedLessonId;
+            }
+        }
+
+        public void SetSelectedLesson(string savePath, string saveName, int lessonId)
+        {
+            lock (_gate)
+            {
+                var save = GetSave(savePath, saveName);
+                if (save.SelectedLessonId == lessonId)
+                {
+                    return;
+                }
+
+                save.SelectedLessonId = lessonId;
+                Save();
+            }
+        }
+
         public LessonProgressState ActivateLesson(
             string savePath,
             string saveName,
@@ -149,6 +177,8 @@ namespace TFWRCoach.Core.Progress
                 state.BaselineDroneX = baseline.DroneX;
                 state.BaselineDroneY = baseline.DroneY;
                 state.BaselineInventoryRecognized = baseline.InventoryRecognized;
+                state.CumulativeGains = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                state.LastInventory = new Dictionary<string, double>(baseline.Inventory, StringComparer.OrdinalIgnoreCase);
                 Save();
                 return state;
             }
@@ -169,6 +199,96 @@ namespace TFWRCoach.Core.Progress
             }
         }
 
+        public LessonProgressState? UpdateGains(
+            string savePath,
+            string saveName,
+            int lessonId,
+            SaveSnapshot current)
+        {
+            lock (_gate)
+            {
+                var save = GetSave(savePath, saveName);
+                if (!save.Lessons.TryGetValue(lessonId, out var state) || state.Completed)
+                {
+                    return state;
+                }
+
+                if (!state.BaselineInventoryRecognized || !current.InventoryRecognized)
+                {
+                    return state;
+                }
+
+                if (state.LastInventory == null)
+                {
+                    state.LastInventory = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                }
+
+                if (state.CumulativeGains == null)
+                {
+                    state.CumulativeGains = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+                }
+
+                var keys = new HashSet<string>(state.LastInventory.Keys, StringComparer.OrdinalIgnoreCase);
+                foreach (var key in current.Inventory.Keys)
+                {
+                    keys.Add(key);
+                }
+
+                var changed = false;
+                foreach (var key in keys)
+                {
+                    var previous = state.LastInventory.TryGetValue(key, out var p) ? p : 0d;
+                    var now = current.Inventory.TryGetValue(key, out var c) ? c : 0d;
+                    if (now > previous)
+                    {
+                        var gain = now - previous;
+                        var existing = state.CumulativeGains.TryGetValue(key, out var g) ? g : 0d;
+                        state.CumulativeGains[key] = existing + gain;
+                        changed = true;
+                    }
+
+                    if (Math.Abs(now - previous) > 0.0001)
+                    {
+                        state.LastInventory[key] = now;
+                        changed = true;
+                    }
+                }
+
+                if (changed)
+                {
+                    Save();
+                }
+
+                return state;
+            }
+        }
+
+        public bool SyncLessonInventory(
+            string savePath,
+            string saveName,
+            int lessonId,
+            SaveSnapshot current)
+        {
+            lock (_gate)
+            {
+                var save = GetSave(savePath, saveName);
+                if (!save.Lessons.TryGetValue(lessonId, out var state) || state.Completed)
+                {
+                    return false;
+                }
+
+                if (!current.InventoryRecognized)
+                {
+                    return false;
+                }
+
+                state.LastInventory = new Dictionary<string, double>(
+                    current.Inventory, StringComparer.OrdinalIgnoreCase);
+                Save();
+                return true;
+            }
+        }
+
         public void CompleteLesson(string savePath, string saveName, int lessonId)
         {
             lock (_gate)
@@ -180,9 +300,25 @@ namespace TFWRCoach.Core.Progress
                     save.Lessons[lessonId] = state;
                 }
 
+                if (state.Completed)
+                {
+                    return;
+                }
+
+                var wasCompleted = state.Completed;
+                var previousCompletedAt = state.CompletedAt;
                 state.Completed = true;
                 state.CompletedAt = DateTimeOffset.UtcNow;
-                Save();
+                try
+                {
+                    Save();
+                }
+                catch
+                {
+                    state.Completed = wasCompleted;
+                    state.CompletedAt = previousCompletedAt;
+                    throw;
+                }
             }
         }
 

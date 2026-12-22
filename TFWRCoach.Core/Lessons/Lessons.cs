@@ -91,6 +91,7 @@ namespace TFWRCoach.Core.Lessons
         public SaveSnapshot Current { get; set; } = new SaveSnapshot();
         public CodeReport Code { get; set; } = new CodeReport();
         public bool CodeChangedSinceBaseline { get; set; }
+        public Dictionary<string, double>? Gains { get; set; }
     }
 
     public abstract class GoalDefinition
@@ -131,15 +132,24 @@ namespace TFWRCoach.Core.Lessons
                 };
             }
 
-            var baseline = context.Baseline.Item(_item);
             var current = context.Current.Item(_item);
-            var delta = current - baseline;
+            double gained;
+            if (context.Gains != null)
+            {
+                var key = SaveSnapshot.Normalize(_item);
+                gained = context.Gains.TryGetValue(key, out var value) ? value : 0d;
+            }
+            else
+            {
+                gained = current - context.Baseline.Item(_item);
+            }
+
             return new GoalResult
             {
                 Id = Id,
                 Label = Label,
-                Satisfied = delta >= _minDelta,
-                Detail = $"{_item}: +{delta:0.#} / need +{_minDelta:0.#} (now {current:0.#})"
+                Satisfied = gained >= _minDelta,
+                Detail = $"{_item}: gained +{gained:0.#} / need +{_minDelta:0.#} (now {current:0.#})"
             };
         }
     }

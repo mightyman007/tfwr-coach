@@ -39,6 +39,7 @@ namespace TFWRCoach.Core.Code
         public List<CodeFileReport> Files { get; } = new List<CodeFileReport>();
         public List<string> Warnings { get; } = new List<string>();
         public string CombinedHash { get; set; } = "";
+        public bool HasReadErrors { get; set; }
 
         public IEnumerable<CodeToken> AllTokens =>
             Files.SelectMany(f => f.Tokens);
@@ -184,6 +185,7 @@ namespace TFWRCoach.Core.Code
                 }
                 catch (Exception ex)
                 {
+                    report.HasReadErrors = true;
                     report.Warnings.Add("Could not read " + System.IO.Path.GetFileName(file) + ": " + ex.GetType().Name);
                     continue;
                 }

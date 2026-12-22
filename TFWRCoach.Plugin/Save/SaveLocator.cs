@@ -52,7 +52,7 @@ namespace TFWRCoach.Plugin
 
     public static class SaveLocator
     {
-        public static SaveDiscovery Discover()
+        public static SaveDiscovery Discover(bool includeSchema = false)
         {
             var discovery = new SaveDiscovery();
             try
@@ -96,7 +96,10 @@ namespace TFWRCoach.Plugin
                     return discovery;
                 }
 
-                ReadSchema(discovery.Active.SaveJsonPath, discovery.SchemaKeys);
+                if (includeSchema)
+                {
+                    ReadSchema(discovery.Active.SaveJsonPath, discovery.SchemaKeys);
+                }
             }
             catch (Exception ex)
             {

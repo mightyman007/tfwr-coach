@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.1.1 — Phase 1 review fixes
+
+- EventSystem handoff: the plugin only creates its own EventSystem when the game has none and steps aside when the game's EventSystem appears, so game menus and editor keep their own input.
+- State goals now use cumulative gains (increases between refreshes) instead of net change, so spending hay or wood on unlocks never undoes progress; gains gathered away from a lesson are not carried into it when you switch lessons.
+- Lessons wait to activate until `save.json` and player code are readable with a recognized inventory; an existing unrecognized baseline is automatically re-taken.
+- Failed progress/completion saves stay pending and retry on the next refresh, with the error shown in the HUD.
+- Selected lesson is remembered per save; config-path fallback no longer writes to the temp directory.
+- Overlay layout: text boxes size to their content, the panel re-clamps on resize/scale changes, collapsed badge follows the dragged panel, drag speed is correct at all scales, and F6/F7/F9 are ignored while collapsed.
+- Save/code polling is cached by file modification time and length, and the save schema is only parsed at startup.
+- Tests: 36 passing (gain/spend/sync, selected lesson, force baseline retake, gain evaluation).
+
 ## Phase 1 — lessons 1–3 (uGUI HUD)
 
 - New uGUI canvas HUD with a raycast-blocking panel (fixes IMGUI click-through), gold pixel border, lesson card, goals, hints, status, and controls.
@@ -7,6 +18,7 @@
 - Per-save progress in `BepInEx/config/TFWRCoach/progress.json` (atomic writes, `.bak` recovery, baseline inventory recognition persisted).
 - Lessons 1–3: Setup, Your first commands, Loops, with code checks and inventory-delta goals.
 - Buttons: Prev/Next, Hints, Replay, Read full lesson, Refresh, Hide, collapse badge; F8 toggle; keyboard F6 hints, F7/F9 prev/next.
+- Save/code polling uses a 0.75 s timer with modification-time caching; schema is parsed only at startup.
 - `README.md` and `INSTALL-PROTON.md` updated for the required Proton `winhttp` override.
 
 ## 0.0.1 — Phase 0 discovery build

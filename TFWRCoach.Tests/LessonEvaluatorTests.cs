@@ -93,6 +93,20 @@ public sealed class LessonEvaluatorTests
     }
 
     [Fact]
+    public void GainsIgnoreSpendingInEvaluation()
+    {
+        var lesson = LessonCatalog.Get(3)!;
+        var context = Context(100, 50, "while True:\n    harvest()\n");
+        context.Gains = new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["hay"] = 10 };
+
+        var result = _evaluator.Evaluate(lesson, context);
+
+        Assert.True(result.Complete);
+        Assert.True(result.Goals.Single(g => g.Id == "state-hay").Satisfied);
+        Assert.Contains("gained +10", result.Goals.Single(g => g.Id == "state-hay").Detail);
+    }
+
+    [Fact]
     public void CatalogHasUniqueLessons()
     {
         var ids = new HashSet<int>();

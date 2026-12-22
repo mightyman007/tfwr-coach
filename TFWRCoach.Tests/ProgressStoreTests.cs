@@ -214,4 +214,156 @@ public sealed class ProgressStoreTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void GainsCountIncreasesAndIgnoreSpending()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            var baseline = new SaveSnapshot { InventoryRecognized = true };
+            baseline.Inventory["Hay"] = 100;
+            store.ActivateLesson("/saves/A", "A", 1, baseline, "hash");
+
+            var earned = new SaveSnapshot { InventoryRecognized = true };
+            earned.Inventory["Hay"] = 110;
+            store.UpdateGains("/saves/A", "A", 1, earned);
+            Assert.Equal(10, store.GetLesson("/saves/A", "A", 1)!.CumulativeGains["hay"]);
+
+            var spent = new SaveSnapshot { InventoryRecognized = true };
+            spent.Inventory["Hay"] = 50;
+            store.UpdateGains("/saves/A", "A", 1, spent);
+            var state = store.GetLesson("/saves/A", "A", 1)!;
+            Assert.Equal(10, state.CumulativeGains["hay"]);
+            Assert.Equal(50, state.LastInventory["hay"]);
+
+            var earnedAgain = new SaveSnapshot { InventoryRecognized = true };
+            earnedAgain.Inventory["Hay"] = 55;
+            store.UpdateGains("/saves/A", "A", 1, earnedAgain);
+            Assert.Equal(15, store.GetLesson("/saves/A", "A", 1)!.CumulativeGains["hay"]);
+
+            var reloaded = new ProgressStore(path);
+            Assert.Equal(15, reloaded.GetLesson("/saves/A", "A", 1)!.CumulativeGains["hay"]);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SpendingBeforeReachingGoalDoesNotReduceProgress()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            var baseline = new SaveSnapshot { InventoryRecognized = true };
+            baseline.Inventory["Hay"] = 100;
+            store.ActivateLesson("/saves/A", "A", 3, baseline, "hash");
+
+            var afterSpend = new SaveSnapshot { InventoryRecognized = true };
+            afterSpend.Inventory["Hay"] = 40;
+            store.UpdateGains("/saves/A", "A", 3, afterSpend);
+            Assert.Equal(0, store.GetLesson("/saves/A", "A", 3)!.CumulativeGains.GetValueOrDefault("hay"));
+
+            var afterHarvest = new SaveSnapshot { InventoryRecognized = true };
+            afterHarvest.Inventory["Hay"] = 50;
+            var state = store.UpdateGains("/saves/A", "A", 3, afterHarvest)!;
+            Assert.Equal(10, state.CumulativeGains["hay"]);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SyncLessonInventoryDropsAwayGains()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            var baseline = new SaveSnapshot { InventoryRecognized = true };
+            baseline.Inventory["Hay"] = 100;
+            store.ActivateLesson("/saves/A", "A", 3, baseline, "hash");
+
+            var whileViewing = new SaveSnapshot { InventoryRecognized = true };
+            whileViewing.Inventory["Hay"] = 104;
+            store.UpdateGains("/saves/A", "A", 3, whileViewing);
+            Assert.Equal(4, store.GetLesson("/saves/A", "A", 3)!.CumulativeGains["hay"]);
+
+            var away = new SaveSnapshot { InventoryRecognized = true };
+            away.Inventory["Hay"] = 150;
+            Assert.True(store.SyncLessonInventory("/saves/A", "A", 3, away));
+            var state = store.GetLesson("/saves/A", "A", 3)!;
+            Assert.Equal(4, state.CumulativeGains["hay"]);
+            Assert.Equal(150, state.LastInventory["hay"]);
+
+            var next = new SaveSnapshot { InventoryRecognized = true };
+            next.Inventory["Hay"] = 153;
+            store.UpdateGains("/saves/A", "A", 3, next);
+            Assert.Equal(7, store.GetLesson("/saves/A", "A", 3)!.CumulativeGains["hay"]);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SelectedLessonPersistsPerSave()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            store.SetSelectedLesson("/saves/A", "A", 2);
+            store.SetSelectedLesson("/saves/B", "B", 3);
+
+            var reloaded = new ProgressStore(path);
+            Assert.Equal(2, reloaded.GetSelectedLesson("/saves/A", "A"));
+            Assert.Equal(3, reloaded.GetSelectedLesson("/saves/B", "B"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ForceReactivateReplacesUnrecognizedBaseline()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            var bad = new SaveSnapshot { InventoryRecognized = false };
+            store.ActivateLesson("/saves/A", "A", 1, bad, "hash");
+
+            var good = new SaveSnapshot { InventoryRecognized = true };
+            good.Inventory["Hay"] = 77;
+            store.ActivateLesson("/saves/A", "A", 1, good, "hash2", force: true);
+
+            var state = store.GetLesson("/saves/A", "A", 1)!;
+            Assert.True(state.BaselineInventoryRecognized);
+            Assert.Equal(77, state.ToBaselineSnapshot("/saves/A", "A").Item("Hay"));
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

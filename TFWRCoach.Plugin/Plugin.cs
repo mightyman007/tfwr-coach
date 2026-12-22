@@ -15,7 +15,7 @@ namespace TFWRCoach.Plugin
     {
         public const string PluginGuid = "mightyman007.tfwrcoach";
         public const string PluginName = "TFWR Coach";
-        public const string PluginVersion = "0.1.0";
+        public const string PluginVersion = "0.1.1";
 
         internal static ManualLogSource? Log;
         private OverlayController? _overlay;
@@ -27,7 +27,7 @@ namespace TFWRCoach.Plugin
             Log.LogInfo($"persistentDataPath: {Application.persistentDataPath}");
 
             var config = new CoachConfig(Config);
-            var discovery = SaveLocator.Discover();
+            var discovery = SaveLocator.Discover(includeSchema: true);
             Log.LogInfo(discovery.ToLogString());
 
             var progressPath = Path.Combine(Paths.ConfigPath, "TFWRCoach", "progress.json");
@@ -56,7 +56,7 @@ namespace TFWRCoach.Plugin
             catch (Exception ex)
             {
                 Log.LogError("Could not open progress store: " + ex.Message);
-                store = new ProgressStore(Path.Combine(Path.GetTempPath(), "tfwrcoach-progress.json"));
+                store = new ProgressStore(Path.Combine(Paths.ConfigPath, "TFWRCoach", "progress-fallback.json"));
             }
 
             var lessons = LessonCatalog.All.Where(l => l.Id <= 3).ToList();

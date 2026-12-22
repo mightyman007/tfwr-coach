@@ -48,16 +48,16 @@ Requires .NET SDK 8.
 ```
 dotnet test TFWRCoach.Tests/TFWRCoach.Tests.csproj
 dotnet build TFWRCoach.Plugin/TFWRCoach.Plugin.csproj -c Release
-bash scripts/build-release.sh 0.0.1
+bash scripts/build-release.sh 0.1.1
 ```
 
-`lib/unity/` and `lib/bepinex/` are build-time reference assemblies only. They are gitignored and never redistributed. The plugin is compiled against Unity 2021.3.33 reference modules for the discovery build; Phase 1 will be rebuilt against the game's `TheFarmerWasReplaced_Data/Managed/` folder.
+`lib/unity/` and `lib/bepinex/` are build-time reference assemblies only. They are gitignored and never redistributed. Copy the Unity 6 modules from the game's `TheFarmerWasReplaced_Data/Managed/` folder into `lib/unity/` and BepInEx's `BepInEx.dll` into `lib/bepinex/` before building; the plugin targets the game's Unity 6 runtime.
 
 ## Repository layout
 
 ```
 TFWRCoach.Core/     pure C# save parser, code scanner, lessons, goals, progress
-TFWRCoach.Plugin/   BepInEx 5 plugin, save locator, IMGUI overlay
+TFWRCoach.Plugin/   BepInEx 5 plugin, save locator, uGUI overlay
 TFWRCoach.Tests/    xUnit tests for the core
 scripts/            release packaging
 ```
@@ -65,7 +65,7 @@ scripts/            release packaging
 ## Safety
 
 - Read-only: no Harmony patches, no game-state changes, no code execution, no automation.
-- Writes only `BepInEx/config/mightyman007.tfwrcoach.cfg` and its own log/config files.
+- Writes only `BepInEx/config/mightyman007.tfwrcoach.cfg` and its own files under `BepInEx/config/TFWRCoach/` (`progress.json`, backups, and temp files).
 - If the save schema changes, the overlay degrades to code/text checks and reports what it could not read.
 
 ## License
