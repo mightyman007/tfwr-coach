@@ -6,17 +6,17 @@ TFWR Coach draws a pixel-art HUD on top of the game and follows the 23 lessons f
 
 ## Status
 
-**Phase 2 — lessons 4–7.** This build:
-- loads as a BepInEx 5 plugin with a uGUI pixel-art HUD,
-- shows lesson cards for lessons 1–7 (Setup, First commands, Loops, Expand and the grid, Planting and the first farm, Senses/operators/conditionals, Carrots/water/growth),
-- checks code with argument-aware scans (`move(North)`, `plant(Entities.Bush/Grass/Carrot)`, `use_item(Items.Water)`), plus `if`, `till`, `can_harvest`, `get_entity_type`, `get_water`, `get_world_size`/`get_pos_*`,
-- tracks state goals with cumulative gains so spending hay/wood/carrots never undoes progress,
-- reads inventory and unlock state from `save.json`; unlock goals show pre-unlocked levels, and lesson 4 falls back to code checks when world/position state is absent (requiring a code change since activation),
-- tracks per-save progress in `BepInEx/config/TFWRCoach/progress.json`, keeps polling while hidden, and caches reads by file modification time/length,
-- supports Prev/Next, Hints, Replay, Read full lesson, Refresh, Hide, collapse, and F8 toggle,
-- keyboard shortcuts: F8 toggle, F6 hints, F7/F9 previous/next lesson.
+**v1.0.0 — all 23 lessons.** This build:
+- covers all 23 lessons from Setup through the Graduation automation project, with recap, task, hints, goals, code checks with `file:line` matches, and state/unlock checks,
+- reads code with argument-aware scans, assignment/function checks, list/dict/modulo checks, and per-save cumulative gains so spending never undoes progress,
+- shows a compact **23-lesson map** with completed (`[x]`), current (`[>]`), and pending (`[ ]`) lessons, plus a course-complete certificate status when all 23 are done,
+- shows whether code has changed since the lesson started,
+- has a **Settings** panel for scale, opacity, panel position reset, save cycling, copying diagnostics, and a two-click reset of progress for the active save,
+- keeps polling while hidden and caches save/code reads by file modification time/length,
+- supports Prev/Next, Hints, Replay, Read full lesson, Refresh, Map, Settings, Hide, collapse, and F8 toggle,
+- keyboard shortcuts: F8 toggle, F6 hints, F7/F9 previous/next lesson, F10 map, F11 settings.
 
-Lessons 8–23 arrive in later phases. Full settings UI, save selector, and FileSystemWatcher remain deferred by the phase-1 ledger ruling to Phase 7 polish.
+FileSystemWatcher remains deferred in favor of the cached 0.75 s polling loop (Wine/Proton watcher reliability).
 
 ## Requirements
 
@@ -51,7 +51,7 @@ Requires .NET SDK 8.
 ```
 dotnet test TFWRCoach.Tests/TFWRCoach.Tests.csproj
 dotnet build TFWRCoach.Plugin/TFWRCoach.Plugin.csproj -c Release
-bash scripts/build-release.sh 0.2.1
+bash scripts/build-release.sh 1.0.0
 ```
 
 `lib/unity/` and `lib/bepinex/` are build-time reference assemblies only. They are gitignored and never redistributed. Copy the Unity 6 modules from the game's `TheFarmerWasReplaced_Data/Managed/` folder into `lib/unity/` and BepInEx's `BepInEx.dll` into `lib/bepinex/` before building; the plugin targets the game's Unity 6 runtime.

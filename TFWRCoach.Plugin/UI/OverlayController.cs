@@ -942,7 +942,7 @@ namespace TFWRCoach.Plugin
                 .Append(lessons.Count);
             if (_session.CompletedCount >= lessons.Count && lessons.Count > 0)
             {
-                builder.Append(" · ★ Course complete");
+                builder.Append(" · Course complete!");
             }
 
             builder.Append('\n');

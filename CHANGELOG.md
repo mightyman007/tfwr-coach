@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.0 — all 23 lessons (Phases 3–7)
+
+- Added lessons 8–23: Variables, Functions, Trees, Lists, Pumpkins, Sunflowers, Cactus, Polyculture, Mazes, Dinosaurs, Megafarm, Dictionaries/Utilities/Imports, Costs/Auto-Unlock, Timing/Simulation/Debug, Leaderboard, and Graduation, with cards, hints, goals, code checks, unlock checks, and state deltas.
+- New scanner checks with `file:line` locations: simple assignment (`=` excluding comparisons, keyword args, compound assignments, and `for` targets), `def` + call outside the definition body (cross-file aware, recursion doesn't count), list/dict/modulo/assignment locations, and `CodeCheck.Any` alternatives.
+- New `UnlockedCountDeltaGoal` for lessons 20 and 23 (unlocked count must increase by 3 after activation); state/unlock goals report unavailable when the relevant save data is unrecognized.
+- Added a full 23-lesson smoke test suite using solution fixtures for every lesson plus wrong-code failure tests; total 93 tests passing.
+- Overlay: compact 23-lesson map (`[x]` done, `[>]` current, `[ ]` pending), course-complete certificate status at 23/23, `code changed/unchanged` footer indicator, and a Settings panel with scale/opacity controls, reset panel position, save cycling, Copy diagnostics, and two-click Reset progress.
+- New hotkeys: F10 map, F11 settings (F8 toggle, F6 hints, F7/F9 lessons remain).
+- FileSystemWatcher remains deferred by ledger ruling; cached 0.75 s polling stays in place.
+
 ## 0.2.1 — Phase 2 review fixes
 
 - Code checks now show where they matched (`file:line`, up to three matches) or `(not found)` when missing.
