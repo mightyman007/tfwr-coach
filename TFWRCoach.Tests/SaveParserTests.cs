@@ -155,6 +155,49 @@ public sealed class SaveParserTests
         Assert.Equal(70810, snapshot.Item("Hay"));
         Assert.Equal(4, snapshot.Unlock("Carrots"));
         Assert.Equal(5, snapshot.Unlock("Speed"));
+        Assert.Equal(1, snapshot.Unlock("Plant"));
+        Assert.Equal(1, snapshot.Unlock("Senses"));
+        Assert.Equal(4, snapshot.Unlock("Watering"));
+        Assert.Equal(5, snapshot.Unlock("Expand"));
+    }
+
+    [Fact]
+    public void RealSchemaFixtureHasNoWorldPositionOrTileState()
+    {
+        var fixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "save-real-schema.json");
+        var snapshot = _parser.ParseFile(fixture);
+
+        Assert.Null(snapshot.WorldSize);
+        Assert.Null(snapshot.DroneX);
+        Assert.Null(snapshot.DroneY);
+        Assert.Empty(snapshot.Tiles);
+    }
+
+    [Fact]
+    public void ParsesTileGroundEntityGrowthAndWaterState()
+    {
+        const string json = """
+        {
+          "worldSize": 7,
+          "player": { "x": 3, "y": 4 },
+          "inventory": { "Carrot": 9 },
+          "unlocks": ["carrots_4", "watering_4"],
+          "tiles": [
+            { "x": 1, "y": 2, "ground": "Soil", "entity": "Carrot", "growth": 0.75, "water": 0.6 }
+          ]
+        }
+        """;
+
+        var snapshot = _parser.Parse(json, "/tmp/save.json", "Farm");
+
+        Assert.Equal(7, snapshot.WorldSize);
+        Assert.Equal(3, snapshot.DroneX);
+        Assert.Equal(4, snapshot.DroneY);
+        var tile = Assert.Single(snapshot.Tiles);
+        Assert.Equal("Soil", tile.Ground);
+        Assert.Equal("Carrot", tile.Entity);
+        Assert.Equal(0.75, tile.Growth);
+        Assert.Equal(0.6, tile.Water);
     }
 
     [Fact]
@@ -162,10 +205,16 @@ public sealed class SaveParserTests
     {
         var baseline = new SaveSnapshot();
         baseline.Inventory["Hay"] = 100;
+        baseline.Inventory["Carrot"] = 4;
+        baseline.Inventory["wood"] = 10;
         var current = new SaveSnapshot();
         current.Inventory["Hay"] = 110;
+        current.Inventory["carrot"] = 9;
+        current.Inventory["wood"] = 15;
 
         Assert.Equal(10, current.ItemDelta(baseline, "Hay"));
         Assert.Equal(10, current.ItemDelta(baseline, "Items.Hay"));
+        Assert.Equal(5, current.ItemDelta(baseline, "Carrot"));
+        Assert.Equal(5, current.ItemDelta(baseline, "Wood"));
     }
 }

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.2.0 — Phase 2 (lessons 4–7)
+
+- Added lessons 4–7: Expand and the grid, Planting and the first farm, Senses/operators/conditionals, Carrots/water/growth, with course recap, task, hints, goals, and `#lesson-4`–`#lesson-7` links.
+- Argument-aware code checks: `move(North/East/South/West)`, `plant(Entities.Bush/Grass)`, `plant(Entities.Carrot)`, `use_item(Items.Water)`, plus `till`, `if`, `can_harvest`, `get_entity_type`, `get_water`, `get_world_size`/`get_pos_x`/`get_pos_y`.
+- New `CodeCheck.Any(...)` alternative checks and scanner `HasCallWithArg`; comments, strings, and function definitions are ignored.
+- Unlock goals read real save names (`expand`, `plant`, `senses`, `carrots_N`, `watering_N`), show baseline/already-unlocked detail, report unavailable when unlocks are unrecognized, and persist baseline unlock recognition in progress.
+- Lesson 5 uses wood gains and `plant(Entities.Bush/Grass)`; lesson 6 accepts a harvest gain in hay, wood, or carrot and requires `if`, `can_harvest()`, `get_entity_type()`; lesson 7 requires Carrots/Watering unlocks, `till()`, `plant(Entities.Carrot)`, `get_water()` or `use_item(Items.Water)`, and 3 carrot gain.
+- Lesson 4 uses a world/position state goal when save data exposes it and otherwise falls back to code checks with an explicit HUD explanation.
+- Parser regression coverage for world/position/tile ground, entity, growth, water, carrot/wood deltas, and the real-schema fixture's missing world/position fields.
+- Tests: 64 passing.
+
 ## 0.1.2 — Phase 1 follow-up fixes
 
 - Pending state-goal gains are no longer dropped on game launch or save switch; gains sync only when the player switches lessons, while legacy progress with no stored inventory snapshot is initialized safely.
