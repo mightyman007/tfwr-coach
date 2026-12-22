@@ -24,6 +24,7 @@ namespace TFWRCoach.Plugin.Session
         private string _cacheSignature = "";
         private bool _cacheValid;
         private bool _syncGainsOnNextRefresh;
+        private string _preferredSaveName = "";
 
         public LessonSession(ProgressStore progress, IEnumerable<LessonDefinition> lessons, ManualLogSource log)
         {
@@ -39,6 +40,7 @@ namespace TFWRCoach.Plugin.Session
         public CodeReport Code { get; private set; } = new CodeReport();
         public LessonEvaluation Evaluation { get; private set; } = new LessonEvaluation();
         public string? Error { get; private set; }
+        public bool CodeChangedSinceBaseline { get; private set; }
         public DateTimeOffset LastRefreshUtc { get; private set; }
         public DateTime LastSaveWriteUtc { get; private set; }
         public IReadOnlyList<LessonDefinition> Lessons => _lessons;
@@ -52,6 +54,16 @@ namespace TFWRCoach.Plugin.Session
             HasSave ? _progress.GetLesson(Discovery.Active!.Path, Discovery.Active.Name, LessonId) : null;
 
         public bool IsLessonCompleted => State?.Completed ?? false;
+
+        public bool IsCompleted(int lessonId)
+        {
+            if (!HasSave)
+            {
+                return false;
+            }
+
+            return _progress.GetLesson(Discovery.Active!.Path, Discovery.Active.Name, lessonId)?.Completed ?? false;
+        }
 
         public int CompletedCount
         {
@@ -73,7 +85,18 @@ namespace TFWRCoach.Plugin.Session
             {
                 LastRefreshUtc = DateTimeOffset.UtcNow;
                 var discovery = SaveLocator.Discover();
+                if (!string.IsNullOrEmpty(_preferredSaveName))
+                {
+                    var preferred = discovery.Saves.FirstOrDefault(
+                        s => string.Equals(s.Name, _preferredSaveName, StringComparison.OrdinalIgnoreCase));
+                    if (preferred != null)
+                    {
+                        discovery.Active = preferred;
+                    }
+                }
+
                 Discovery = discovery;
+                CodeChangedSinceBaseline = false;
 
                 if (discovery.Active == null)
                 {
@@ -175,6 +198,7 @@ namespace TFWRCoach.Plugin.Session
                         state.BaselineCodeHash ?? "",
                         Code.CombinedHash ?? "",
                         StringComparison.OrdinalIgnoreCase);
+                CodeChangedSinceBaseline = codeChanged;
 
                 Dictionary<string, double>? gains = null;
                 if (Snapshot.ParseError == null && Snapshot.InventoryRecognized)
@@ -314,6 +338,44 @@ namespace TFWRCoach.Plugin.Session
             }
 
             Refresh(force: true);
+        }
+
+        public bool CycleSave()
+        {
+            if (Discovery.Saves == null || Discovery.Saves.Count <= 1)
+            {
+                return false;
+            }
+
+            var currentName = Discovery.Active?.Name ?? "";
+            var index = Discovery.Saves.FindIndex(
+                s => string.Equals(s.Name, currentName, StringComparison.OrdinalIgnoreCase));
+            var next = Discovery.Saves[(index + 1) % Discovery.Saves.Count];
+            _preferredSaveName = next.Name;
+            Refresh(force: true);
+            return !string.Equals(currentName, next.Name, StringComparison.OrdinalIgnoreCase);
+        }
+
+        public bool ResetProgress()
+        {
+            if (!HasSave)
+            {
+                return false;
+            }
+
+            try
+            {
+                _progress.ResetSave(Discovery.Active!.Path, Discovery.Active.Name);
+                _syncGainsOnNextRefresh = false;
+                Refresh(force: true);
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Error = "Could not reset progress: " + ex.Message;
+                _log.LogWarning(ex.ToString());
+                return false;
+            }
         }
 
         public void Replay()

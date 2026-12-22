@@ -416,6 +416,18 @@ namespace TFWRCoach.Core.Progress
             }
         }
 
+        public void ResetSave(string savePath, string saveName)
+        {
+            lock (_gate)
+            {
+                var id = BuildSaveId(savePath, saveName);
+                if (_document.Saves.Remove(id))
+                {
+                    Save();
+                }
+            }
+        }
+
         public void Save()
         {
             lock (_gate)

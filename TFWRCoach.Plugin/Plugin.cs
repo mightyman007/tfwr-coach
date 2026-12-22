@@ -59,7 +59,7 @@ namespace TFWRCoach.Plugin
                 store = new ProgressStore(Path.Combine(Paths.ConfigPath, "TFWRCoach", "progress-fallback.json"));
             }
 
-            var lessons = LessonCatalog.All.Where(l => l.Id <= 7).ToList();
+            var lessons = LessonCatalog.All.ToList();
             var session = new LessonSession(store, lessons, Log);
 
             var overlayObject = new GameObject("TFWRCoach_Overlay");

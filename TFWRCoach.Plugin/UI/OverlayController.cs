@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using BepInEx.Logging;
 using TFWRCoach.Core.Lessons;
 using TFWRCoach.Plugin.Session;
@@ -29,22 +30,31 @@ namespace TFWRCoach.Plugin
         private Text? _titleText;
         private Text? _recapText;
         private Text? _goalsText;
+        private Text? _mapText;
         private Text? _hintsText;
+        private Text? _settingsText;
         private Text? _statusText;
         private Text? _footerText;
         private Text? _badgeText;
         private Button? _prevButton;
         private Button? _nextButton;
         private Button? _hintsButton;
+        private Button? _mapButton;
+        private Button? _settingsButton;
+        private readonly List<GameObject> _settingsRows = new List<GameObject>();
         private Font? _font;
         private readonly List<Texture2D> _textures = new List<Texture2D>();
         private bool _visible;
         private bool _collapsed;
         private bool _hintsVisible;
+        private bool _mapVisible;
+        private bool _settingsVisible;
         private bool _inputWarningLogged;
         private float _lastRefresh;
         private float _createdAt;
         private float _nextEventSystemCheck;
+        private float _resetArmedUntil;
+        private string? _settingsMessage;
 
         private static readonly Color PanelColor = new Color(0.055f, 0.10f, 0.075f, 0.97f);
         private static readonly Color HeaderColor = new Color(0.09f, 0.16f, 0.12f, 0.98f);
@@ -101,6 +111,16 @@ namespace TFWRCoach.Plugin
                     if (Input.GetKeyDown(KeyCode.F9))
                     {
                         Navigate(1);
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.F10))
+                    {
+                        ToggleMap();
+                    }
+
+                    if (Input.GetKeyDown(KeyCode.F11))
+                    {
+                        ToggleSettings();
                     }
                 }
             }
@@ -372,11 +392,38 @@ namespace TFWRCoach.Plugin
             _titleText = CreateText(_panelGo.transform, "Title", "", 22, Gold, FontStyle.Bold);
             _recapText = CreateText(_panelGo.transform, "Recap", "", 14, Cream, FontStyle.Normal);
             _goalsText = CreateText(_panelGo.transform, "Goals", "", 14, Cream, FontStyle.Normal);
+            _mapText = CreateText(_panelGo.transform, "Map", "", 11, Cream, FontStyle.Normal);
+            _mapText.gameObject.SetActive(false);
             _hintsText = CreateText(_panelGo.transform, "Hints", "", 12, new Color(0.92f, 0.83f, 0.62f, 1f), FontStyle.Italic);
             _hintsText.gameObject.SetActive(false);
+            _settingsText = CreateText(_panelGo.transform, "SettingsText", "", 11, Muted, FontStyle.Normal);
+            _settingsText.gameObject.SetActive(false);
+            BuildSettings(_panelGo.transform);
             _statusText = CreateText(_panelGo.transform, "Status", "", 12, Cream, FontStyle.Bold);
             BuildButtons(_panelGo.transform);
             _footerText = CreateText(_panelGo.transform, "Footer", "", 10, Muted, FontStyle.Normal);
+        }
+
+        private void BuildSettings(Transform parent)
+        {
+            var row1 = CreateRow(parent, "SettingsRow1", 26f);
+            CreateButton(row1, "Scale -", () => AdjustScale(-0.1f), Green);
+            CreateButton(row1, "Scale +", () => AdjustScale(0.1f), Green);
+            CreateButton(row1, "Opacity -", () => AdjustOpacity(-0.05f), Green);
+            CreateButton(row1, "Opacity +", () => AdjustOpacity(0.05f), Green);
+            _settingsRows.Add(row1.gameObject);
+
+            var row2 = CreateRow(parent, "SettingsRow2", 26f);
+            CreateButton(row2, "Reset panel", ResetPanelPosition, HeaderColor);
+            CreateButton(row2, "Next save", CycleSave, Green);
+            CreateButton(row2, "Copy diag", CopyDiagnostics, Green);
+            CreateButton(row2, "Reset progress", ResetProgress, Orange);
+            _settingsRows.Add(row2.gameObject);
+
+            foreach (var row in _settingsRows)
+            {
+                row.SetActive(false);
+            }
         }
 
         private void BuildHeader(Transform parent)
@@ -435,6 +482,8 @@ namespace TFWRCoach.Plugin
                 _session?.Refresh(force: true);
                 UpdateUi();
             }, Green);
+            _mapButton = CreateButton(row2, "Map", ToggleMap, Green);
+            _settingsButton = CreateButton(row2, "Settings", ToggleSettings, Green);
             CreateButton(row2, "Hide", () =>
             {
                 _visible = false;
@@ -597,6 +646,158 @@ namespace TFWRCoach.Plugin
             UpdateUi();
         }
 
+        private void ToggleMap()
+        {
+            _mapVisible = !_mapVisible;
+            if (_mapVisible)
+            {
+                _settingsVisible = false;
+            }
+
+            UpdateUi();
+        }
+
+        private void ToggleSettings()
+        {
+            _settingsVisible = !_settingsVisible;
+            if (_settingsVisible)
+            {
+                _mapVisible = false;
+            }
+
+            UpdateUi();
+        }
+
+        private void AdjustScale(float delta)
+        {
+            if (_config == null)
+            {
+                return;
+            }
+
+            _config.Scale.Value = Mathf.Clamp(_config.Scale.Value + delta, 0.75f, 1.5f);
+            _settingsMessage = "Scale set to " + _config.Scale.Value.ToString("0.0#") + ".";
+            UpdateUi();
+        }
+
+        private void AdjustOpacity(float delta)
+        {
+            if (_config == null)
+            {
+                return;
+            }
+
+            _config.Opacity.Value = Mathf.Clamp(_config.Opacity.Value + delta, 0.7f, 1f);
+            _settingsMessage = "Opacity set to " + _config.Opacity.Value.ToString("0.0#") + ".";
+            UpdateUi();
+        }
+
+        private void ResetPanelPosition()
+        {
+            if (_config != null)
+            {
+                _config.WindowX.Value = 40f;
+                _config.WindowY.Value = 220f;
+            }
+
+            if (_panelRect != null)
+            {
+                _panelRect.anchoredPosition = new Vector2(40f, -220f);
+            }
+
+            ClampPanel();
+            PositionBadge();
+            _settingsMessage = "Panel position reset.";
+            UpdateUi();
+        }
+
+        private void CycleSave()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            var changed = _session.CycleSave();
+            _settingsMessage = changed
+                ? "Active save: " + (_session.HasSave ? _session.Discovery.Active!.Name : "none") + "."
+                : "Only one save found.";
+            UpdateUi();
+        }
+
+        private void CopyDiagnostics()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            try
+            {
+                GUIUtility.systemCopyBuffer = BuildDiagnostics();
+                _settingsMessage = "Diagnostics copied to clipboard.";
+            }
+            catch (Exception ex)
+            {
+                _settingsMessage = "Clipboard unavailable: " + ex.GetType().Name;
+                _log?.LogWarning("Copy diagnostics failed: " + ex.Message);
+            }
+
+            UpdateUi();
+        }
+
+        private void ResetProgress()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            var now = Time.unscaledTime;
+            if (now > _resetArmedUntil)
+            {
+                _resetArmedUntil = now + 5f;
+                _settingsMessage = "Click Reset progress again within 5 seconds to clear this save's lessons.";
+                UpdateUi();
+                return;
+            }
+
+            _resetArmedUntil = 0f;
+            var saveName = _session.HasSave ? _session.Discovery.Active!.Name : "save";
+            _settingsMessage = _session.ResetProgress()
+                ? "Progress reset for " + saveName + "."
+                : "Could not reset progress.";
+            UpdateUi();
+        }
+
+        private string BuildDiagnostics()
+        {
+            if (_session == null)
+            {
+                return "TFWR Coach unavailable.";
+            }
+
+            var builder = new StringBuilder();
+            builder.AppendLine("TFWR Coach " + Plugin.PluginVersion);
+            builder.AppendLine("Active save: " + (_session.HasSave ? _session.Discovery.Active!.Name : "none"));
+            builder.AppendLine("Saves found: " + _session.Discovery.Saves.Count);
+            builder.AppendLine("Schema: " + string.Join(", ", _session.Discovery.SchemaKeys));
+            builder.AppendLine(
+                "Lesson: " + _session.LessonId + " (" + _session.Evaluation.Summary +
+                "), completed " + _session.CompletedCount + "/" + _session.Lessons.Count);
+            builder.AppendLine("Save write UTC: " + _session.LastSaveWriteUtc.ToString("o"));
+            builder.AppendLine(
+                "Code files: " + _session.Code.Files.Count +
+                ", hash: " + _session.Code.CombinedHash +
+                ", changed: " + _session.CodeChangedSinceBaseline);
+            if (!string.IsNullOrEmpty(_session.Error))
+            {
+                builder.AppendLine("Error: " + _session.Error);
+            }
+
+            return builder.ToString();
+        }
+
         private void OpenLesson()
         {
             if (_session == null)
@@ -646,10 +847,30 @@ namespace TFWRCoach.Plugin
                 _goalsText.text = BuildGoalsText();
             }
 
+            if (_mapText != null)
+            {
+                _mapText.gameObject.SetActive(_mapVisible);
+                _mapText.text = BuildMapText();
+            }
+
             if (_hintsText != null)
             {
                 _hintsText.gameObject.SetActive(_hintsVisible);
                 _hintsText.text = "Hints:\n" + string.Join("\n", lesson.Hints.Select((h, i) => (i + 1) + ". " + h));
+            }
+
+            if (_settingsText != null)
+            {
+                _settingsText.gameObject.SetActive(_settingsVisible);
+                _settingsText.text = BuildSettingsText();
+            }
+
+            foreach (var row in _settingsRows)
+            {
+                if (row != null)
+                {
+                    row.SetActive(_settingsVisible);
+                }
             }
 
             if (_statusText != null)
@@ -663,7 +884,9 @@ namespace TFWRCoach.Plugin
                 var age = _session.HasSave
                     ? Math.Max(0, (int)(DateTime.UtcNow - _session.LastSaveWriteUtc.ToUniversalTime()).TotalSeconds)
                     : 0;
-                _footerText.text = "F8 toggle · F6 hints · F7/F9 lesson · " + saveName + " · save " + age + "s ago · " + _session.Code.Files.Count + " code files";
+                _footerText.text = "F8 hide · F6 hints · F7/9 nav · F10 map · F11 settings · " + saveName +
+                    " · save " + age + "s ago · " + _session.Code.Files.Count + " code files" +
+                    " · code " + (_session.CodeChangedSinceBaseline ? "changed" : "unchanged");
             }
 
             if (_badgeText != null)
@@ -681,18 +904,107 @@ namespace TFWRCoach.Plugin
                 _nextButton.interactable = lesson.Id < lastId;
             }
 
-            if (_hintsButton != null)
-            {
-                var label = _hintsButton.GetComponentInChildren<Text>();
-                if (label != null)
-                {
-                    label.text = _hintsVisible ? "Hide hints" : "Hints";
-                }
-            }
+            SetButtonLabel(_hintsButton, _hintsVisible ? "Hide hints" : "Hints");
+            SetButtonLabel(_mapButton, _mapVisible ? "Hide map" : "Map");
+            SetButtonLabel(_settingsButton, _settingsVisible ? "Hide settings" : "Settings");
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(_panelRect);
             ClampPanel();
             PositionBadge();
+        }
+
+        private static void SetButtonLabel(Button? button, string labelText)
+        {
+            if (button == null)
+            {
+                return;
+            }
+
+            var label = button.GetComponentInChildren<Text>();
+            if (label != null)
+            {
+                label.text = labelText;
+            }
+        }
+
+        private string BuildMapText()
+        {
+            if (_session == null)
+            {
+                return "";
+            }
+
+            var lessons = _session.Lessons;
+            var builder = new StringBuilder();
+            builder.Append("Lesson map · completed ")
+                .Append(_session.CompletedCount)
+                .Append('/')
+                .Append(lessons.Count);
+            if (_session.CompletedCount >= lessons.Count && lessons.Count > 0)
+            {
+                builder.Append(" · ★ Course complete");
+            }
+
+            builder.Append('\n');
+            const int perRow = 6;
+            for (var i = 0; i < lessons.Count; i += perRow)
+            {
+                for (var j = i; j < Math.Min(i + perRow, lessons.Count); j++)
+                {
+                    var item = lessons[j];
+                    var done = _session.IsCompleted(item.Id);
+                    var current = item.Id == _session.LessonId;
+                    string token;
+                    if (done)
+                    {
+                        token = "<color=#9FE0AD>[x]</color>" + item.Id.ToString().PadLeft(2);
+                    }
+                    else if (current)
+                    {
+                        token = "<color=#F2B65A>[>]</color>" + item.Id.ToString().PadLeft(2);
+                    }
+                    else
+                    {
+                        token = "<color=#C9D8CC>[ ]</color>" + item.Id.ToString().PadLeft(2);
+                    }
+
+                    builder.Append(token);
+                    if (j < i + perRow - 1 && j < lessons.Count - 1)
+                    {
+                        builder.Append("  ");
+                    }
+                }
+
+                if (i + perRow < lessons.Count)
+                {
+                    builder.Append('\n');
+                }
+            }
+
+            builder.Append("\n<color=#C9D8CC>[x] done  [>] current  [ ] not yet</color>");
+            return builder.ToString();
+        }
+
+        private string BuildSettingsText()
+        {
+            if (_config == null || _session == null)
+            {
+                return "";
+            }
+
+            var saveName = _session.HasSave ? _session.Discovery.Active!.Name : "none";
+            var text = "Settings · scale " +
+                       Mathf.Clamp(_config.Scale.Value, 0.75f, 1.5f).ToString("0.0#") +
+                       " · opacity " +
+                       Mathf.Clamp(_config.Opacity.Value, 0.7f, 1f).ToString("0.0#") +
+                       " · active save " + saveName +
+                       " · " + _session.Discovery.Saves.Count + " saves";
+            if (!string.IsNullOrEmpty(_settingsMessage))
+            {
+                text += "\n" + _settingsMessage;
+            }
+
+            return text;
         }
 
         private void ClampPanel()
@@ -780,6 +1092,12 @@ namespace TFWRCoach.Plugin
 
             if (completed)
             {
+                if (_session.CompletedCount >= _session.Lessons.Count && _session.Lessons.Count > 0)
+                {
+                    return "<color=#9FE0AD>Course complete — " + _session.Lessons.Count + "/" +
+                           _session.Lessons.Count + " lessons! Certificate earned.</color>";
+                }
+
                 return "<color=#9FE0AD>Lesson complete! Progress saved.</color>";
             }
 
