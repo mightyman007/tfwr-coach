@@ -480,7 +480,114 @@ namespace TFWRCoach.Core.Lessons
                     new CodeGoal("code-while", "Use a while loop", CodeCheck.Keyword("while")),
                     new StateDeltaGoal("state-hay", "Harvest at least 10 hay", "Hay", 10)
                 },
-                "lesson-3")
+                "lesson-3"),
+
+            new LessonDefinition(
+                4,
+                "Part 1 · First automation",
+                "Expand and the grid",
+                "Expand unlocks movement on a wrapping grid. Directions are constants, not strings.",
+                "Unlock Expand, move in a direction, and bound a walk with the world size or position.",
+                new[]
+                {
+                    "Buy Expand in the unlock tree; it enlarges the farm and unlocks movement.",
+                    "Use `move(North)`/`move(East)`/`move(South)`/`move(West)` without quotes, and `get_world_size()` to bound walks."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-expand", "Unlock Expand", "expand"),
+                    new CodeGoal(
+                        "code-move",
+                        "Move with move(North/East/South/West)",
+                        CodeCheck.CallWithArg("move", "North", "East", "South", "West")),
+                    new WorldPositionGoal(
+                        "world-position",
+                        "Measure the world or sense position",
+                        CodeCheck.Any(
+                            CodeCheck.Call("get_world_size"),
+                            CodeCheck.Call("get_pos_x"),
+                            CodeCheck.Call("get_pos_y")))
+                },
+                "lesson-4"),
+
+            new LessonDefinition(
+                5,
+                "Part 1 · First automation",
+                "Planting and the first farm",
+                "Plant spends resources to grow an entity under the drone, and only works on an empty tile.",
+                "Unlock Plant, plant a bush or grass, and harvest at least 3 wood.",
+                new[]
+                {
+                    "Buy Plant, then call `plant(Entities.Bush)` or `plant(Entities.Grass)`.",
+                    "Harvest bushes for wood and replant in a loop; planting on an occupied tile fails harmlessly."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-plant", "Unlock Plant", "plant"),
+                    new CodeGoal(
+                        "code-plant",
+                        "Plant a bush or grass",
+                        CodeCheck.CallWithArg("plant", "Entities.Bush", "Entities.Grass")),
+                    new StateDeltaGoal("state-wood", "Harvest at least 3 wood", "Wood", 3)
+                },
+                "lesson-5"),
+
+            new LessonDefinition(
+                6,
+                "Part 1 · First automation",
+                "Senses, operators, and conditionals",
+                "Senses exposes `can_harvest()`, `get_entity_type()`, ground and position. Use `if` / `elif` to choose a branch.",
+                "Unlock Senses, check `can_harvest()` and `get_entity_type()` in an `if`, and harvest at least one crop.",
+                new[]
+                {
+                    "Buy Senses and Operators, then check readiness with `if can_harvest():` before harvesting or flipping.",
+                    "`get_entity_type()` returns `Entities.Bush`, `Entities.Grass`, or `None`; compare it with `==`."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-senses", "Unlock Senses", "senses"),
+                    new CodeGoal("code-if", "Use if / elif", CodeCheck.Keyword("if")),
+                    new CodeGoal("code-can-harvest", "Call can_harvest()", CodeCheck.Call("can_harvest")),
+                    new CodeGoal("code-entity-type", "Call get_entity_type()", CodeCheck.Call("get_entity_type")),
+                    new AnyItemDeltaGoal(
+                        "state-harvest",
+                        "Harvest at least 1 crop (hay, wood, or carrot)",
+                        1,
+                        "Hay",
+                        "Wood",
+                        "Carrot")
+                },
+                "lesson-6"),
+
+            new LessonDefinition(
+                7,
+                "Part 1 · First automation",
+                "Carrots, water, and growth",
+                "Carrots need tilled soil. `till()` toggles ground, `get_water()` reads moisture, and `use_item(Items.Water)` refills it.",
+                "Unlock Carrots and Watering, till soil, plant carrots, check or refill water, and harvest at least 3 carrots.",
+                new[]
+                {
+                    "Buy Carrots and Watering (50 wood each). If `get_ground_type() == Grounds.Grassland`, call `till()`.",
+                    "Read `get_water()`, water with `use_item(Items.Water)` below 0.5, and replant with `plant(Entities.Carrot)` after harvest."
+                },
+                new GoalDefinition[]
+                {
+                    new UnlockGoal("unlock-carrots", "Unlock Carrots", "carrots"),
+                    new UnlockGoal("unlock-watering", "Unlock Watering", "watering"),
+                    new CodeGoal("code-till", "Till soil with till()", CodeCheck.Call("till")),
+                    new CodeGoal(
+                        "code-plant-carrot",
+                        "Plant a carrot",
+                        CodeCheck.CallWithArg("plant", "Entities.Carrot")),
+                    new CodeGoal(
+                        "code-water",
+                        "Use get_water() or use_item(Items.Water)",
+                        CodeCheck.Any(
+                            CodeCheck.Call("get_water"),
+                            CodeCheck.CallWithArg("use_item", "Items.Water"))),
+                    new StateDeltaGoal("state-carrot", "Harvest at least 3 carrots", "Carrot", 3)
+                },
+                "lesson-7")
         };
 
         public static LessonDefinition? Get(int id)

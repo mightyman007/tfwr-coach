@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using TFWRCoach.Core.Code;
 using TFWRCoach.Core.Lessons;
 using TFWRCoach.Core.Save;
@@ -292,5 +294,194 @@ public sealed class LessonEvaluatorTests
             Assert.NotEmpty(lesson.Hints);
             Assert.False(string.IsNullOrWhiteSpace(lesson.CourseHash));
         }
+    }
+
+    private static LessonContext LessonContext(
+        string code,
+        string[] unlocks,
+        Dictionary<string, double>? gains = null,
+        bool preUnlocked = true)
+    {
+        var baseline = new SaveSnapshot { InventoryRecognized = true, UnlocksRecognized = true };
+        var current = new SaveSnapshot { InventoryRecognized = true, UnlocksRecognized = true };
+        foreach (var unlock in unlocks)
+        {
+            if (preUnlocked)
+            {
+                baseline.Unlocks[unlock] = 4;
+            }
+
+            current.Unlocks[unlock] = 4;
+        }
+
+        var report = new CodeReport();
+        var file = new CodeFileReport { FileName = "main.py", Text = code };
+        file.Tokens.AddRange(CodeScanner.Tokenize(code));
+        report.Files.Add(file);
+
+        return new LessonContext
+        {
+            Baseline = baseline,
+            Current = current,
+            Code = report,
+            CodeChangedSinceBaseline = true,
+            Gains = gains ?? new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase)
+        };
+    }
+
+    [Fact]
+    public void LessonFourSolutionCompletes()
+    {
+        var lesson = LessonCatalog.Get(4)!;
+        var context = LessonContext(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "lesson4_solution.py")),
+            new[] { "expand" });
+
+        var result = _evaluator.Evaluate(lesson, context);
+
+        Assert.True(result.Complete, string.Join(" | ", result.Goals.Select(g => g.Detail)));
+        Assert.Contains("fallback", result.Goals.Single(g => g.Id == "world-position").Detail, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void LessonFourRejectsQuotedDirectionAndMissingMove()
+    {
+        var lesson = LessonCatalog.Get(4)!;
+        var quoted = _evaluator.Evaluate(lesson, LessonContext("move(\"North\")\nprint(get_world_size())\n", new[] { "expand" }));
+        var missing = _evaluator.Evaluate(lesson, LessonContext("print(get_world_size())\n", new[] { "expand" }));
+
+        Assert.False(quoted.Complete);
+        Assert.False(quoted.Goals.Single(g => g.Id == "code-move").Satisfied);
+        Assert.False(missing.Goals.Single(g => g.Id == "code-move").Satisfied);
+    }
+
+    [Fact]
+    public void LessonFiveSolutionCompletes()
+    {
+        var lesson = LessonCatalog.Get(5)!;
+        var context = LessonContext(
+            "while True:\n    harvest()\n    plant(Entities.Bush)\n",
+            new[] { "plant" },
+            new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["wood"] = 3 });
+
+        var result = _evaluator.Evaluate(lesson, context);
+
+        Assert.True(result.Complete, string.Join(" | ", result.Goals.Select(g => g.Detail)));
+    }
+
+    [Fact]
+    public void LessonFiveRejectsWrongEntityAndPreExistingWood()
+    {
+        var lesson = LessonCatalog.Get(5)!;
+        var wrong = _evaluator.Evaluate(
+            lesson,
+            LessonContext("plant(Entities.Tree)\n", new[] { "plant" },
+                new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["wood"] = 3 }));
+        var noGain = _evaluator.Evaluate(
+            lesson,
+            LessonContext("plant(Entities.Grass)\n", new[] { "plant" },
+                new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase)));
+
+        Assert.False(wrong.Goals.Single(g => g.Id == "code-plant").Satisfied);
+        Assert.False(noGain.Goals.Single(g => g.Id == "state-wood").Satisfied);
+    }
+
+    [Fact]
+    public void LessonSixSolutionCompletes()
+    {
+        var lesson = LessonCatalog.Get(6)!;
+        var context = LessonContext(
+            "while True:\n    if can_harvest():\n        harvest()\n    elif get_entity_type() == Entities.Bush:\n        do_a_flip()\n",
+            new[] { "senses" },
+            new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["hay"] = 1 });
+
+        var result = _evaluator.Evaluate(lesson, context);
+
+        Assert.True(result.Complete, string.Join(" | ", result.Goals.Select(g => g.Detail)));
+    }
+
+    [Fact]
+    public void LessonSixRejectsCommentsAndMissingSenseCalls()
+    {
+        var lesson = LessonCatalog.Get(6)!;
+        var context = LessonContext(
+            "# if can_harvest()\ntext = \"get_entity_type()\"\n",
+            new[] { "senses" },
+            new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["hay"] = 1 });
+
+        var result = _evaluator.Evaluate(lesson, context);
+
+        Assert.False(result.Complete);
+        Assert.False(result.Goals.Single(g => g.Id == "code-if").Satisfied);
+        Assert.False(result.Goals.Single(g => g.Id == "code-can-harvest").Satisfied);
+        Assert.False(result.Goals.Single(g => g.Id == "code-entity-type").Satisfied);
+    }
+
+    [Fact]
+    public void LessonSixAcceptsWoodOrCarrotHarvestAndRejectsNoGain()
+    {
+        var lesson = LessonCatalog.Get(6)!;
+        var code = "if can_harvest():\n    harvest()\nprint(get_entity_type())\n";
+        var wood = _evaluator.Evaluate(
+            lesson,
+            LessonContext(code, new[] { "senses" },
+                new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["wood"] = 1 }));
+        var none = _evaluator.Evaluate(
+            lesson,
+            LessonContext(code, new[] { "senses" },
+                new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase)));
+
+        Assert.True(wood.Goals.Single(g => g.Id == "state-harvest").Satisfied);
+        Assert.False(none.Goals.Single(g => g.Id == "state-harvest").Satisfied);
+    }
+
+    [Fact]
+    public void LessonSevenSolutionCompletes()
+    {
+        var lesson = LessonCatalog.Get(7)!;
+        var context = LessonContext(
+            "while True:\n    if get_ground_type() == Grounds.Grassland:\n        till()\n    if get_water() < 0.5:\n        use_item(Items.Water)\n    if can_harvest():\n        harvest()\n    plant(Entities.Carrot)\n",
+            new[] { "carrots", "watering" },
+            new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["carrot"] = 3 });
+
+        var result = _evaluator.Evaluate(lesson, context);
+
+        Assert.True(result.Complete, string.Join(" | ", result.Goals.Select(g => g.Detail)));
+    }
+
+    [Fact]
+    public void LessonSevenRejectsWrongPlantWrongWaterAndMissingUnlock()
+    {
+        var lesson = LessonCatalog.Get(7)!;
+        var wrongPlant = _evaluator.Evaluate(
+            lesson,
+            LessonContext("till()\nplant(Entities.Bush)\nuse_item(Items.Water)\n", new[] { "carrots", "watering" },
+                new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["carrot"] = 3 }));
+        var wrongWater = _evaluator.Evaluate(
+            lesson,
+            LessonContext("till()\nplant(Entities.Carrot)\nuse_item(Items.Fertilizer)\n", new[] { "carrots", "watering" },
+                new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["carrot"] = 3 }));
+        var noWateringUnlock = _evaluator.Evaluate(
+            lesson,
+            LessonContext("till()\nplant(Entities.Carrot)\nget_water()\n", new[] { "carrots" },
+                new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase) { ["carrot"] = 3 }));
+
+        Assert.False(wrongPlant.Goals.Single(g => g.Id == "code-plant-carrot").Satisfied);
+        Assert.False(wrongWater.Goals.Single(g => g.Id == "code-water").Satisfied);
+        Assert.False(noWateringUnlock.Goals.Single(g => g.Id == "unlock-watering").Satisfied);
+    }
+
+    [Fact]
+    public void LessonSevenRejectsPreExistingCarrots()
+    {
+        var lesson = LessonCatalog.Get(7)!;
+        var context = LessonContext(
+            "till()\nplant(Entities.Carrot)\nget_water()\n",
+            new[] { "carrots", "watering" },
+            new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase));
+
+        var result = _evaluator.Evaluate(lesson, context);
+
+        Assert.False(result.Goals.Single(g => g.Id == "state-carrot").Satisfied);
     }
 }
