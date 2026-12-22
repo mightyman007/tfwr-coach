@@ -356,6 +356,22 @@ public sealed class LessonEvaluatorTests
     }
 
     [Fact]
+    public void LessonFourRejectsPreExistingCodeWithoutChange()
+    {
+        var lesson = LessonCatalog.Get(4)!;
+        var context = LessonContext(
+            File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "fixtures", "lesson4_solution.py")),
+            new[] { "expand" });
+        context.CodeChangedSinceBaseline = false;
+
+        var result = _evaluator.Evaluate(lesson, context);
+
+        Assert.False(result.Complete);
+        Assert.False(result.Goals.Single(g => g.Id == "world-position").Satisfied);
+        Assert.Contains("changed", result.Goals.Single(g => g.Id == "world-position").Detail, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public void LessonFiveSolutionCompletes()
     {
         var lesson = LessonCatalog.Get(5)!;

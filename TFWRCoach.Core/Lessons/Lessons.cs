@@ -331,13 +331,20 @@ namespace TFWRCoach.Core.Lessons
                 };
             }
 
-            var satisfied = _fallback.IsSatisfied(context.Code, context.CodeChangedSinceBaseline);
+            var matches = _fallback.IsSatisfied(context.Code, context.CodeChangedSinceBaseline);
+            var satisfied = context.CodeChangedSinceBaseline && matches;
+            var detail = "save.json exposes no position/world state; code fallback " +
+                         (!matches
+                             ? "missing " + _fallback.Describe()
+                             : !context.CodeChangedSinceBaseline
+                                 ? "found " + _fallback.Describe() + " but code has not changed since lesson start"
+                                 : "matched " + _fallback.Describe());
             return new GoalResult
             {
                 Id = Id,
                 Label = Label,
                 Satisfied = satisfied,
-                Detail = "save.json exposes no position/world state; using code fallback: " + _fallback.Describe()
+                Detail = detail
             };
         }
     }

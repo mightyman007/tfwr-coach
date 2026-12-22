@@ -11,7 +11,7 @@ TFWR Coach draws a pixel-art HUD on top of the game and follows the 23 lessons f
 - shows lesson cards for lessons 1–7 (Setup, First commands, Loops, Expand and the grid, Planting and the first farm, Senses/operators/conditionals, Carrots/water/growth),
 - checks code with argument-aware scans (`move(North)`, `plant(Entities.Bush/Grass/Carrot)`, `use_item(Items.Water)`), plus `if`, `till`, `can_harvest`, `get_entity_type`, `get_water`, `get_world_size`/`get_pos_*`,
 - tracks state goals with cumulative gains so spending hay/wood/carrots never undoes progress,
-- reads inventory and unlock state from `save.json`; unlock goals show pre-unlocked levels, and lesson 4 falls back to code checks when world/position state is absent,
+- reads inventory and unlock state from `save.json`; unlock goals show pre-unlocked levels, and lesson 4 falls back to code checks when world/position state is absent (requiring a code change since activation),
 - tracks per-save progress in `BepInEx/config/TFWRCoach/progress.json`, keeps polling while hidden, and caches reads by file modification time/length,
 - supports Prev/Next, Hints, Replay, Read full lesson, Refresh, Hide, collapse, and F8 toggle,
 - keyboard shortcuts: F8 toggle, F6 hints, F7/F9 previous/next lesson.

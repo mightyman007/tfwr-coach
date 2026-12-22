@@ -7,7 +7,7 @@
 - New `CodeCheck.Any(...)` alternative checks and scanner `HasCallWithArg`; comments, strings, and function definitions are ignored.
 - Unlock goals read real save names (`expand`, `plant`, `senses`, `carrots_N`, `watering_N`), show baseline/already-unlocked detail, report unavailable when unlocks are unrecognized, and persist baseline unlock recognition in progress.
 - Lesson 5 uses wood gains and `plant(Entities.Bush/Grass)`; lesson 6 accepts a harvest gain in hay, wood, or carrot and requires `if`, `can_harvest()`, `get_entity_type()`; lesson 7 requires Carrots/Watering unlocks, `till()`, `plant(Entities.Carrot)`, `get_water()` or `use_item(Items.Water)`, and 3 carrot gain.
-- Lesson 4 uses a world/position state goal when save data exposes it and otherwise falls back to code checks with an explicit HUD explanation.
+- Lesson 4 uses a world/position state goal when save data exposes it and otherwise falls back to code checks with an explicit HUD explanation; the fallback requires code to change since lesson activation so pre-existing code cannot auto-complete the lesson.
 - Parser regression coverage for world/position/tile ground, entity, growth, water, carrot/wood deltas, and the real-schema fixture's missing world/position fields.
 - Tests: 64 passing.
 
