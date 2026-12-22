@@ -6,15 +6,15 @@ TFWR Coach draws a pixel-art HUD on top of the game and follows the 23 lessons f
 
 ## Status
 
-**v1.0.1 — all 23 lessons.** This build:
+**v1.1.0 — all 23 lessons with interactive Lesson Tree.** This build:
 - covers all 23 lessons from Setup through the Graduation automation project, with recap, task, hints, goals, code checks with `file:line` matches, and state/unlock checks,
 - reads code with argument-aware scans, assignment/function checks, list/dict/modulo checks, and per-save cumulative gains so spending never undoes progress,
-- shows a compact **23-lesson map** with completed (`[x]`), current (`[>]`), and pending (`[ ]`) lessons, plus a course-complete certificate status when all 23 are done,
+- shows an interactive **Lesson Tree** grouped by course Part with collapsible accordion branches, compressed to the current Part by default, status markers (`[x]` completed, `[>]` current, `[ ]` pending), and click-to-jump to any lesson; header shows completion progress and a course-complete status at 23/23,
 - shows whether code has changed since the lesson started,
 - has a **Settings** panel for scale, opacity, panel position reset, save cycling, copying diagnostics, and a two-click reset of progress for the active save,
 - keeps polling while hidden and caches save/code reads by file modification time/length,
 - supports Prev/Next, Hints, Replay, Read full lesson, Refresh, Map, Settings, Hide, collapse, and F8 toggle,
-- keyboard shortcuts: F8 toggle, F6 hints, F7/F9 previous/next lesson, F10 map, F11 settings.
+- keyboard shortcuts: F8 toggle, F6 hints, F7/F9 previous/next lesson, F10 lesson tree, F11 settings.
 
 FileSystemWatcher remains deferred in favor of the cached 0.75 s polling loop (Wine/Proton watcher reliability).
 

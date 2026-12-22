@@ -30,7 +30,7 @@ namespace TFWRCoach.Plugin
         private Text? _titleText;
         private Text? _recapText;
         private Text? _goalsText;
-        private Text? _mapText;
+        private Text? _treeHeaderText;
         private Text? _hintsText;
         private Text? _settingsText;
         private Text? _statusText;
@@ -39,16 +39,23 @@ namespace TFWRCoach.Plugin
         private Button? _prevButton;
         private Button? _nextButton;
         private Button? _hintsButton;
-        private Button? _mapButton;
+        private Button? _treeButton;
         private Button? _settingsButton;
+        private RectTransform? _lessonRow1;
+        private RectTransform? _lessonRow2;
+        private RectTransform? _treeControlsRow;
         private readonly List<GameObject> _settingsRows = new List<GameObject>();
+        private readonly List<LessonTreeBranch> _treeBranches = new List<LessonTreeBranch>();
+        private readonly List<TreePartRow> _treePartRows = new List<TreePartRow>();
+        private readonly List<TreeLessonRow> _treeLessonRows = new List<TreeLessonRow>();
         private Font? _font;
         private readonly List<Texture2D> _textures = new List<Texture2D>();
         private bool _visible;
         private bool _collapsed;
         private bool _hintsVisible;
-        private bool _mapVisible;
+        private bool _treeVisible;
         private bool _settingsVisible;
+        private string _expandedPart = "";
         private bool _inputWarningLogged;
         private float _lastRefresh;
         private float _createdAt;
@@ -56,6 +63,23 @@ namespace TFWRCoach.Plugin
         private float _resetArmedUntil;
         private float _resetArmedAt;
         private string? _settingsMessage;
+
+        private sealed class TreePartRow
+        {
+            public LessonTreeBranch Branch = null!;
+            public Button Button = null!;
+            public Text Label = null!;
+            public Image Background = null!;
+        }
+
+        private sealed class TreeLessonRow
+        {
+            public string Part = "";
+            public LessonDefinition Lesson = null!;
+            public Button Button = null!;
+            public Text Label = null!;
+            public Image Background = null!;
+        }
 
         private static readonly Color PanelColor = new Color(0.055f, 0.10f, 0.075f, 0.97f);
         private static readonly Color HeaderColor = new Color(0.09f, 0.16f, 0.12f, 0.98f);
@@ -116,7 +140,7 @@ namespace TFWRCoach.Plugin
 
                     if (Input.GetKeyDown(KeyCode.F10))
                     {
-                        ToggleMap();
+                        ToggleTree();
                     }
 
                     if (Input.GetKeyDown(KeyCode.F11))
@@ -393,8 +417,7 @@ namespace TFWRCoach.Plugin
             _titleText = CreateText(_panelGo.transform, "Title", "", 22, Gold, FontStyle.Bold);
             _recapText = CreateText(_panelGo.transform, "Recap", "", 14, Cream, FontStyle.Normal);
             _goalsText = CreateText(_panelGo.transform, "Goals", "", 14, Cream, FontStyle.Normal);
-            _mapText = CreateText(_panelGo.transform, "Map", "", 11, Cream, FontStyle.Normal);
-            _mapText.gameObject.SetActive(false);
+            BuildTree(_panelGo.transform);
             _hintsText = CreateText(_panelGo.transform, "Hints", "", 12, new Color(0.92f, 0.83f, 0.62f, 1f), FontStyle.Italic);
             _hintsText.gameObject.SetActive(false);
             _settingsText = CreateText(_panelGo.transform, "SettingsText", "", 11, Muted, FontStyle.Normal);
@@ -403,6 +426,64 @@ namespace TFWRCoach.Plugin
             _statusText = CreateText(_panelGo.transform, "Status", "", 12, Cream, FontStyle.Bold);
             BuildButtons(_panelGo.transform);
             _footerText = CreateText(_panelGo.transform, "Footer", "", 10, Muted, FontStyle.Normal);
+        }
+
+        private void BuildTree(Transform parent)
+        {
+            _treeBranches.Clear();
+            _treePartRows.Clear();
+            _treeLessonRows.Clear();
+            if (_session == null)
+            {
+                return;
+            }
+
+            _treeBranches.AddRange(LessonTree.Build(_session.Lessons));
+            _treeHeaderText = CreateText(parent, "TreeHeader", "", 12, Gold, FontStyle.Bold);
+            _treeHeaderText.gameObject.SetActive(false);
+            foreach (var branch in _treeBranches)
+            {
+                var branchCopy = branch;
+                var partButton = CreateTreeRow(parent, () => ToggleTreeBranch(branchCopy.Part), 0f, 24f);
+                partButton.gameObject.SetActive(false);
+                _treePartRows.Add(new TreePartRow
+                {
+                    Branch = branchCopy,
+                    Button = partButton,
+                    Label = partButton.GetComponentInChildren<Text>(),
+                    Background = partButton.GetComponent<Image>()
+                });
+
+                foreach (var lesson in branch.Lessons)
+                {
+                    var lessonCopy = lesson;
+                    var lessonButton = CreateTreeRow(parent, () => SelectFromTree(lessonCopy.Id), 18f, 24f);
+                    lessonButton.gameObject.SetActive(false);
+                    _treeLessonRows.Add(new TreeLessonRow
+                    {
+                        Part = branchCopy.Part,
+                        Lesson = lessonCopy,
+                        Button = lessonButton,
+                        Label = lessonButton.GetComponentInChildren<Text>(),
+                        Background = lessonButton.GetComponent<Image>()
+                    });
+                }
+            }
+        }
+
+        private Button CreateTreeRow(Transform parent, Action onClick, float indent, float height)
+        {
+            var button = CreateButton(parent, "", onClick, HeaderColor);
+            var element = button.GetComponent<LayoutElement>();
+            element.preferredHeight = height;
+            var text = button.GetComponentInChildren<Text>();
+            text.alignment = TextAnchor.MiddleLeft;
+            text.fontStyle = FontStyle.Normal;
+            text.supportRichText = true;
+            var textRect = text.GetComponent<RectTransform>();
+            textRect.offsetMin = new Vector2(indent, 0f);
+            textRect.offsetMax = new Vector2(-4f, 0f);
+            return button;
         }
 
         private void BuildSettings(Transform parent)
@@ -464,32 +545,40 @@ namespace TFWRCoach.Plugin
             drag.Initialize(_panelRect!, _canvas!, _config!, () => UpdateUi());
         }
 
+        private void HideOverlay()
+        {
+            _visible = false;
+            ApplyVisibility();
+        }
+
         private void BuildButtons(Transform parent)
         {
-            var row1 = CreateRow(parent, "Row1", 28f);
-            _prevButton = CreateButton(row1, "Prev", () => Navigate(-1), Green);
-            _nextButton = CreateButton(row1, "Next", () => Navigate(1), Green);
-            _hintsButton = CreateButton(row1, "Hints", ToggleHints, Green);
-            CreateButton(row1, "Replay", () =>
+            _lessonRow1 = CreateRow(parent, "Row1", 28f);
+            _prevButton = CreateButton(_lessonRow1, "Prev", () => Navigate(-1), Green);
+            _nextButton = CreateButton(_lessonRow1, "Next", () => Navigate(1), Green);
+            _hintsButton = CreateButton(_lessonRow1, "Hints", ToggleHints, Green);
+            CreateButton(_lessonRow1, "Replay", () =>
             {
                 _session?.Replay();
                 UpdateUi();
             }, Orange);
 
-            var row2 = CreateRow(parent, "Row2", 28f);
-            CreateButton(row2, "Read full lesson", OpenLesson, Green);
-            CreateButton(row2, "Refresh", () =>
+            _lessonRow2 = CreateRow(parent, "Row2", 28f);
+            CreateButton(_lessonRow2, "Read full lesson", OpenLesson, Green);
+            CreateButton(_lessonRow2, "Refresh", () =>
             {
                 _session?.Refresh(force: true);
                 UpdateUi();
             }, Green);
-            _mapButton = CreateButton(row2, "Map", ToggleMap, Green);
-            _settingsButton = CreateButton(row2, "Settings", ToggleSettings, Green);
-            CreateButton(row2, "Hide", () =>
-            {
-                _visible = false;
-                ApplyVisibility();
-            }, HeaderColor);
+            _treeButton = CreateButton(_lessonRow2, "Tree", ToggleTree, Green);
+            _settingsButton = CreateButton(_lessonRow2, "Settings", ToggleSettings, Green);
+            CreateButton(_lessonRow2, "Hide", HideOverlay, HeaderColor);
+
+            _treeControlsRow = CreateRow(parent, "TreeControls", 28f);
+            CreateButton(_treeControlsRow, "Back to lesson", BackToLesson, Green);
+            CreateButton(_treeControlsRow, "Settings", OpenSettingsFromTree, Green);
+            CreateButton(_treeControlsRow, "Hide", HideOverlay, HeaderColor);
+            _treeControlsRow.gameObject.SetActive(false);
         }
 
         private void BuildBadge(Transform canvasTransform)
@@ -637,6 +726,7 @@ namespace TFWRCoach.Plugin
             if (_session.Lessons.Any(l => l.Id == target))
             {
                 _session.SelectLesson(target);
+                _treeVisible = false;
                 UpdateUi();
             }
         }
@@ -647,15 +737,55 @@ namespace TFWRCoach.Plugin
             UpdateUi();
         }
 
-        private void ToggleMap()
+        private void ToggleTree()
         {
-            _mapVisible = !_mapVisible;
-            if (_mapVisible)
+            _treeVisible = !_treeVisible;
+            if (_treeVisible)
             {
                 _settingsVisible = false;
+                _expandedPart = FindPartForLesson(_session?.LessonId ?? 0);
             }
 
             UpdateUi();
+        }
+
+        private void ToggleTreeBranch(string part)
+        {
+            _expandedPart = string.Equals(_expandedPart, part, StringComparison.Ordinal) ? "" : part;
+            UpdateUi();
+        }
+
+        private void SelectFromTree(int lessonId)
+        {
+            _session?.SelectLesson(lessonId);
+            _treeVisible = false;
+            UpdateUi();
+        }
+
+        private void BackToLesson()
+        {
+            _treeVisible = false;
+            UpdateUi();
+        }
+
+        private void OpenSettingsFromTree()
+        {
+            _treeVisible = false;
+            _settingsVisible = true;
+            UpdateUi();
+        }
+
+        private string FindPartForLesson(int lessonId)
+        {
+            foreach (var branch in _treeBranches)
+            {
+                if (branch.Lessons.Any(l => l.Id == lessonId))
+                {
+                    return branch.Part;
+                }
+            }
+
+            return _treeBranches.Count > 0 ? _treeBranches[0].Part : "";
         }
 
         private void ToggleSettings()
@@ -663,7 +793,7 @@ namespace TFWRCoach.Plugin
             _settingsVisible = !_settingsVisible;
             if (_settingsVisible)
             {
-                _mapVisible = false;
+                _treeVisible = false;
             }
 
             UpdateUi();
@@ -847,39 +977,40 @@ namespace TFWRCoach.Plugin
 
             if (_headerText != null)
             {
-                _headerText.text = "TFWR COACH · L" + lesson.Id + "/" + lastId;
+                _headerText.text = _treeVisible
+                    ? "TFWR COACH · LESSON TREE"
+                    : "TFWR COACH · L" + lesson.Id + "/" + lastId;
             }
 
             if (_titleText != null)
             {
+                _titleText.gameObject.SetActive(!_treeVisible);
                 _titleText.text = lesson.Id + ". " + lesson.Title;
             }
 
             if (_recapText != null)
             {
+                _recapText.gameObject.SetActive(!_treeVisible);
                 _recapText.text = lesson.Recap + "\n<color=#C9D8CC>" + lesson.Task + "</color>";
             }
 
             if (_goalsText != null)
             {
+                _goalsText.gameObject.SetActive(!_treeVisible);
                 _goalsText.text = BuildGoalsText();
             }
 
-            if (_mapText != null)
-            {
-                _mapText.gameObject.SetActive(_mapVisible);
-                _mapText.text = BuildMapText();
-            }
+            UpdateTreeUi();
 
             if (_hintsText != null)
             {
-                _hintsText.gameObject.SetActive(_hintsVisible);
+                _hintsText.gameObject.SetActive(!_treeVisible && _hintsVisible);
                 _hintsText.text = "Hints:\n" + string.Join("\n", lesson.Hints.Select((h, i) => (i + 1) + ". " + h));
             }
 
             if (_settingsText != null)
             {
-                _settingsText.gameObject.SetActive(_settingsVisible);
+                _settingsText.gameObject.SetActive(!_treeVisible && _settingsVisible);
                 _settingsText.text = BuildSettingsText();
             }
 
@@ -887,13 +1018,29 @@ namespace TFWRCoach.Plugin
             {
                 if (row != null)
                 {
-                    row.SetActive(_settingsVisible);
+                    row.SetActive(!_treeVisible && _settingsVisible);
                 }
             }
 
             if (_statusText != null)
             {
+                _statusText.gameObject.SetActive(!_treeVisible);
                 _statusText.text = BuildStatusText(completed);
+            }
+
+            if (_lessonRow1 != null)
+            {
+                _lessonRow1.gameObject.SetActive(!_treeVisible);
+            }
+
+            if (_lessonRow2 != null)
+            {
+                _lessonRow2.gameObject.SetActive(!_treeVisible);
+            }
+
+            if (_treeControlsRow != null)
+            {
+                _treeControlsRow.gameObject.SetActive(_treeVisible);
             }
 
             if (_footerText != null)
@@ -902,7 +1049,7 @@ namespace TFWRCoach.Plugin
                 var age = _session.HasSave
                     ? Math.Max(0, (int)(DateTime.UtcNow - _session.LastSaveWriteUtc.ToUniversalTime()).TotalSeconds)
                     : 0;
-                _footerText.text = "F8 hide · F6 hints · F7/9 nav · F10 map · F11 settings · " + saveName +
+                _footerText.text = "F8 hide · F6 hints · F7/9 nav · F10 tree · F11 settings · " + saveName +
                     " · save " + age + "s ago · " + _session.Code.Files.Count + " code files" +
                     " · code " + (_session.CodeChangedSinceBaseline ? "changed" : "unchanged");
             }
@@ -923,12 +1070,55 @@ namespace TFWRCoach.Plugin
             }
 
             SetButtonLabel(_hintsButton, _hintsVisible ? "Hide hints" : "Hints");
-            SetButtonLabel(_mapButton, _mapVisible ? "Hide map" : "Map");
             SetButtonLabel(_settingsButton, _settingsVisible ? "Hide settings" : "Settings");
 
             LayoutRebuilder.ForceRebuildLayoutImmediate(_panelRect);
             ClampPanel();
             PositionBadge();
+        }
+
+        private void UpdateTreeUi()
+        {
+            if (_session == null)
+            {
+                return;
+            }
+
+            var currentLesson = _session.CurrentLesson;
+            var lessons = _session.Lessons;
+            if (_treeHeaderText != null)
+            {
+                _treeHeaderText.gameObject.SetActive(_treeVisible);
+                var complete = lessons.Count > 0 && _session.CompletedCount >= lessons.Count;
+                _treeHeaderText.text = "LESSON TREE · " + _session.CompletedCount + "/" + lessons.Count + " complete" +
+                    (complete ? " · Course complete!" : "") +
+                    "\nCurrent " + currentLesson.Id + ": " + currentLesson.Title;
+            }
+
+            foreach (var row in _treePartRows)
+            {
+                row.Button.gameObject.SetActive(_treeVisible);
+                var expanded = string.Equals(row.Branch.Part, _expandedPart, StringComparison.Ordinal);
+                var done = row.Branch.Lessons.Count(l => _session.IsCompleted(l.Id));
+                var containsCurrent = row.Branch.Lessons.Any(l => l.Id == currentLesson.Id);
+                row.Label.text = (expanded ? "v " : "> ") + row.Branch.Part + " (" + done + "/" + row.Branch.Lessons.Count + ")";
+                row.Label.color = containsCurrent ? Gold : Cream;
+                row.Label.fontStyle = expanded ? FontStyle.Bold : FontStyle.Normal;
+                row.Background.color = expanded ? Green : HeaderColor;
+            }
+
+            foreach (var row in _treeLessonRows)
+            {
+                var expanded = string.Equals(row.Part, _expandedPart, StringComparison.Ordinal);
+                row.Button.gameObject.SetActive(_treeVisible && expanded);
+                var done = _session.IsCompleted(row.Lesson.Id);
+                var current = row.Lesson.Id == currentLesson.Id;
+                var prefix = done ? "[x] " : current ? "[>] " : "[ ] ";
+                row.Label.text = prefix + row.Lesson.Id.ToString("00") + "  " + row.Lesson.Title;
+                row.Label.color = current ? PanelColor : Cream;
+                row.Label.fontStyle = current ? FontStyle.Bold : FontStyle.Normal;
+                row.Background.color = current ? Gold : done ? Green : HeaderColor;
+            }
         }
 
         private static void SetButtonLabel(Button? button, string labelText)
@@ -943,65 +1133,6 @@ namespace TFWRCoach.Plugin
             {
                 label.text = labelText;
             }
-        }
-
-        private string BuildMapText()
-        {
-            if (_session == null)
-            {
-                return "";
-            }
-
-            var lessons = _session.Lessons;
-            var builder = new StringBuilder();
-            builder.Append("Lesson map · completed ")
-                .Append(_session.CompletedCount)
-                .Append('/')
-                .Append(lessons.Count);
-            if (_session.CompletedCount >= lessons.Count && lessons.Count > 0)
-            {
-                builder.Append(" · Course complete!");
-            }
-
-            builder.Append('\n');
-            const int perRow = 6;
-            for (var i = 0; i < lessons.Count; i += perRow)
-            {
-                for (var j = i; j < Math.Min(i + perRow, lessons.Count); j++)
-                {
-                    var item = lessons[j];
-                    var done = _session.IsCompleted(item.Id);
-                    var current = item.Id == _session.LessonId;
-                    string token;
-                    if (done)
-                    {
-                        var color = current ? "#F2B65A" : "#9FE0AD";
-                        token = "<color=" + color + ">[x]</color>" + item.Id.ToString().PadLeft(2);
-                    }
-                    else if (current)
-                    {
-                        token = "<color=#F2B65A>[>]</color>" + item.Id.ToString().PadLeft(2);
-                    }
-                    else
-                    {
-                        token = "<color=#C9D8CC>[ ]</color>" + item.Id.ToString().PadLeft(2);
-                    }
-
-                    builder.Append(token);
-                    if (j < i + perRow - 1 && j < lessons.Count - 1)
-                    {
-                        builder.Append("  ");
-                    }
-                }
-
-                if (i + perRow < lessons.Count)
-                {
-                    builder.Append('\n');
-                }
-            }
-
-            builder.Append("\n<color=#C9D8CC>[x] done  [>] current  [ ] not yet (gold = current)</color>");
-            return builder.ToString();
         }
 
         private string BuildSettingsText()

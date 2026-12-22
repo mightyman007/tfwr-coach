@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.0 — interactive Lesson Tree
+
+- Replaced the compact numbered lesson map with a full-panel **Lesson Tree** grouped into the course’s eight Part branches.
+- Part branches are collapsible accordion rows showing completed/total counts; the current lesson’s Part opens by default.
+- Every lesson is a clickable row showing `[x]`, `[>]`, or `[ ]` plus number and title; clicking jumps directly to that lesson card and closes the tree.
+- Tree view replaces the lesson card and has **Back to lesson**, **Settings**, and **Hide** controls; F10 or the **Tree** button toggles it, F7/F9 skip and return to the card.
+- Added Core `LessonTree` grouping and tests for the 8 branches, reversed input ordering, and empty input.
+- Tests: 104 passing.
+
 ## 1.0.1 — v1.0.0 review fixes
 
 - Lessons 18 and 19 now require a code change since activation (`code-changed`), so existing unlocks + pre-existing code no longer auto-complete them.
