@@ -17,6 +17,16 @@ namespace TFWRCoach.Core.Save
 
     public sealed class SaveSnapshot
     {
+        private static readonly HashSet<string> KnownUnlocks = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "auto_unlock", "cactus", "carrots", "costs", "debug", "debug_2", "dictionaries",
+            "dinosaurs", "expand", "fertilizer", "functions", "grass", "hats", "import",
+            "leaderboard", "lists", "loops", "mazes", "megafarm", "operators", "plant",
+            "polyculture", "pumpkins", "senses", "simulation", "speed", "sunflowers",
+            "the_farmers_remains", "timing", "top_hat", "trees", "utilities", "variables",
+            "watering"
+        };
+
         public string SavePath { get; set; } = "";
         public string SaveName { get; set; } = "";
         public string? SaveVersion { get; set; }
@@ -67,12 +77,27 @@ namespace TFWRCoach.Core.Save
 
         public int UnlockedCount()
         {
-            return Unlocks.Values.Count(v => v > 0);
+            return UnlockedLevelCount();
+        }
+
+        public int UnlockedLevelCount()
+        {
+            var total = 0;
+            foreach (var pair in Unlocks)
+            {
+                var key = Normalize(pair.Key);
+                if (KnownUnlocks.Contains(key) && pair.Value > 0)
+                {
+                    total += pair.Value;
+                }
+            }
+
+            return total;
         }
 
         public int UnlockedCountDelta(SaveSnapshot baseline)
         {
-            return UnlockedCount() - baseline.UnlockedCount();
+            return UnlockedLevelCount() - baseline.UnlockedLevelCount();
         }
 
         public static string Normalize(string name)

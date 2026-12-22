@@ -255,7 +255,59 @@ namespace TFWRCoach.Core.Code
 
         public bool HasDictLiteral()
         {
-            return FindPunctuationSites("{").Any();
+            return FindDictLiteralSites().Any();
+        }
+
+        public IEnumerable<(string FileName, int Line)> FindDictLiteralSites()
+        {
+            foreach (var file in Files)
+            {
+                var tokens = Significant(file);
+                for (var i = 0; i < tokens.Count; i++)
+                {
+                    if (IsDictLiteralAt(tokens, i))
+                    {
+                        yield return (file.FileName, tokens[i].Line);
+                    }
+                }
+            }
+        }
+
+        private static bool IsDictLiteralAt(List<CodeToken> tokens, int start)
+        {
+            if (tokens[start].Kind != CodeTokenKind.Punctuation || tokens[start].Text != "{")
+            {
+                return false;
+            }
+
+            var depth = 0;
+            for (var i = start; i < tokens.Count; i++)
+            {
+                var token = tokens[i];
+                if (token.Kind != CodeTokenKind.Punctuation)
+                {
+                    continue;
+                }
+
+                if (token.Text == "{" || token.Text == "(" || token.Text == "[")
+                {
+                    depth++;
+                }
+                else if (token.Text == "}" || token.Text == ")" || token.Text == "]")
+                {
+                    depth--;
+                    if (depth == 0 && token.Text == "}")
+                    {
+                        return false;
+                    }
+                }
+                else if (token.Text == ":" && depth == 1)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public bool HasModulo()
@@ -288,45 +340,85 @@ namespace TFWRCoach.Core.Code
             foreach (var file in Files)
             {
                 var tokens = Significant(file);
-                var depth = 0;
+                var parenDepth = 0;
+                var lastLine = -1;
                 for (var i = 0; i < tokens.Count; i++)
                 {
                     var token = tokens[i];
+                    if (token.Line != lastLine)
+                    {
+                        if (token.Column <= 1 && parenDepth > 0)
+                        {
+                            parenDepth = 0;
+                        }
+
+                        lastLine = token.Line;
+                    }
+
                     if (token.Kind == CodeTokenKind.Punctuation)
                     {
-                        if (token.Text == "(" || token.Text == "[" || token.Text == "{")
+                        if (token.Text == "(")
                         {
-                            depth++;
+                            parenDepth++;
                         }
-                        else if (token.Text == ")" || token.Text == "]" || token.Text == "}")
+                        else if (token.Text == ")")
                         {
-                            depth = Math.Max(0, depth - 1);
+                            parenDepth = Math.Max(0, parenDepth - 1);
+                        }
+
+                        if (token.Text == "]")
+                        {
+                            if (IsAssignmentEqualsAt(tokens, i))
+                            {
+                                yield return (file.FileName, token.Line);
+                            }
                         }
 
                         continue;
                     }
 
-                    if (depth != 0 || token.Kind != CodeTokenKind.Identifier ||
-                        IsAssignmentBlockedWord(token.Text))
+                    if (parenDepth != 0 || token.Kind != CodeTokenKind.Identifier ||
+                        IsAssignmentBlockedWord(token.Text) ||
+                        HasLambdaBeforeOnLine(tokens, i))
                     {
                         continue;
                     }
 
-                    if (i + 2 >= tokens.Count ||
-                        tokens[i + 1].Kind != CodeTokenKind.Punctuation ||
-                        tokens[i + 1].Text != "=")
+                    if (IsAssignmentEqualsAt(tokens, i))
                     {
-                        continue;
+                        yield return (file.FileName, token.Line);
                     }
-
-                    if (tokens[i + 2].Kind == CodeTokenKind.Punctuation && tokens[i + 2].Text == "=")
-                    {
-                        continue;
-                    }
-
-                    yield return (file.FileName, token.Line);
                 }
             }
+        }
+
+        private static bool IsAssignmentEqualsAt(List<CodeToken> tokens, int index)
+        {
+            if (index + 2 >= tokens.Count)
+            {
+                return false;
+            }
+
+            if (tokens[index + 1].Kind != CodeTokenKind.Punctuation || tokens[index + 1].Text != "=")
+            {
+                return false;
+            }
+
+            return !(tokens[index + 2].Kind == CodeTokenKind.Punctuation && tokens[index + 2].Text == "=");
+        }
+
+        private static bool HasLambdaBeforeOnLine(List<CodeToken> tokens, int index)
+        {
+            var line = tokens[index].Line;
+            for (var j = index - 1; j >= 0 && tokens[j].Line == line; j--)
+            {
+                if (tokens[j].Kind == CodeTokenKind.Identifier && tokens[j].Text == "lambda")
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool IsAssignmentBlockedWord(string text)
@@ -384,12 +476,26 @@ namespace TFWRCoach.Core.Code
                     var indent = tokens[i].Column;
                     var defLine = tokens[i].Line;
                     var end = tokens.Count;
+                    var bodyDepth = 0;
                     for (var j = i + 2; j < tokens.Count; j++)
                     {
-                        if (tokens[j].Line > defLine && tokens[j].Column <= indent)
+                        var token = tokens[j];
+                        if (token.Line > defLine && token.Column <= indent && bodyDepth == 0)
                         {
                             end = j;
                             break;
+                        }
+
+                        if (token.Kind == CodeTokenKind.Punctuation)
+                        {
+                            if (token.Text == "(" || token.Text == "[" || token.Text == "{")
+                            {
+                                bodyDepth++;
+                            }
+                            else if (token.Text == ")" || token.Text == "]" || token.Text == "}")
+                            {
+                                bodyDepth = Math.Max(0, bodyDepth - 1);
+                            }
                         }
                     }
 

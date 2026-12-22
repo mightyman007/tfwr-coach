@@ -421,9 +421,20 @@ namespace TFWRCoach.Core.Progress
             lock (_gate)
             {
                 var id = BuildSaveId(savePath, saveName);
-                if (_document.Saves.Remove(id))
+                if (!_document.Saves.TryGetValue(id, out var removed))
+                {
+                    return;
+                }
+
+                _document.Saves.Remove(id);
+                try
                 {
                     Save();
+                }
+                catch
+                {
+                    _document.Saves[id] = removed;
+                    throw;
                 }
             }
         }

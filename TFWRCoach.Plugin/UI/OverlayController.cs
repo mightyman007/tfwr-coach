@@ -54,6 +54,7 @@ namespace TFWRCoach.Plugin
         private float _createdAt;
         private float _nextEventSystemCheck;
         private float _resetArmedUntil;
+        private float _resetArmedAt;
         private string? _settingsMessage;
 
         private static readonly Color PanelColor = new Color(0.055f, 0.10f, 0.075f, 0.97f);
@@ -719,9 +720,11 @@ namespace TFWRCoach.Plugin
             }
 
             var changed = _session.CycleSave();
-            _settingsMessage = changed
-                ? "Active save: " + (_session.HasSave ? _session.Discovery.Active!.Name : "none") + "."
-                : "Only one save found.";
+            _settingsMessage = !changed
+                ? "No saves found."
+                : _session.UseAutoSave
+                    ? "Tracking the most recent save automatically."
+                    : "Tracking save " + (_session.HasSave ? _session.Discovery.Active!.Name : "none") + ".";
             UpdateUi();
         }
 
@@ -756,8 +759,16 @@ namespace TFWRCoach.Plugin
             var now = Time.unscaledTime;
             if (now > _resetArmedUntil)
             {
+                _resetArmedAt = now;
                 _resetArmedUntil = now + 5f;
                 _settingsMessage = "Click Reset progress again within 5 seconds to clear this save's lessons.";
+                UpdateUi();
+                return;
+            }
+
+            if (now - _resetArmedAt < 1f)
+            {
+                _settingsMessage = "Click Reset progress again after a moment to confirm.";
                 UpdateUi();
                 return;
             }
@@ -779,6 +790,13 @@ namespace TFWRCoach.Plugin
 
             var builder = new StringBuilder();
             builder.AppendLine("TFWR Coach " + Plugin.PluginVersion);
+            builder.AppendLine("Unity: " + Application.unityVersion);
+            builder.AppendLine("Game path: " + Application.dataPath);
+            builder.AppendLine("Persistent data: " + _session.Discovery.PersistentDataPath);
+            builder.AppendLine("Saves path: " + _session.Discovery.SavesPath);
+            builder.AppendLine(
+                "Save folders: " +
+                string.Join(", ", _session.Discovery.Saves.Select(s => s.Name)));
             builder.AppendLine("Active save: " + (_session.HasSave ? _session.Discovery.Active!.Name : "none"));
             builder.AppendLine("Saves found: " + _session.Discovery.Saves.Count);
             builder.AppendLine("Schema: " + string.Join(", ", _session.Discovery.SchemaKeys));
@@ -957,7 +975,8 @@ namespace TFWRCoach.Plugin
                     string token;
                     if (done)
                     {
-                        token = "<color=#9FE0AD>[x]</color>" + item.Id.ToString().PadLeft(2);
+                        var color = current ? "#F2B65A" : "#9FE0AD";
+                        token = "<color=" + color + ">[x]</color>" + item.Id.ToString().PadLeft(2);
                     }
                     else if (current)
                     {
@@ -981,7 +1000,7 @@ namespace TFWRCoach.Plugin
                 }
             }
 
-            builder.Append("\n<color=#C9D8CC>[x] done  [>] current  [ ] not yet</color>");
+            builder.Append("\n<color=#C9D8CC>[x] done  [>] current  [ ] not yet (gold = current)</color>");
             return builder.ToString();
         }
 

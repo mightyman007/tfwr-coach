@@ -374,6 +374,35 @@ public sealed class ProgressStoreTests
     }
 
     [Fact]
+    public void FailedResetSaveRollsBackInMemory()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        var blocker = path + ".tmp";
+        try
+        {
+            var store = new ProgressStore(path);
+            store.ActivateLesson("/saves/A", "A", 1, new SaveSnapshot(), "hash");
+            store.CompleteLesson("/saves/A", "A", 1);
+            Directory.CreateDirectory(blocker);
+
+            Assert.ThrowsAny<Exception>(() => store.ResetSave("/saves/A", "A"));
+
+            Assert.True(store.GetLesson("/saves/A", "A", 1)!.Completed);
+        }
+        finally
+        {
+            if (Directory.Exists(blocker))
+            {
+                Directory.Delete(blocker);
+            }
+
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void SelectedLessonPersistsPerSave()
     {
         var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));

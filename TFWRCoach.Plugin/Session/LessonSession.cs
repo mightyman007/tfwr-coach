@@ -25,6 +25,8 @@ namespace TFWRCoach.Plugin.Session
         private bool _cacheValid;
         private bool _syncGainsOnNextRefresh;
         private string _preferredSaveName = "";
+        private string _schemaSaveKey = "";
+        private List<string> _schemaKeys = new List<string>();
 
         public LessonSession(ProgressStore progress, IEnumerable<LessonDefinition> lessons, ManualLogSource log)
         {
@@ -93,6 +95,23 @@ namespace TFWRCoach.Plugin.Session
                     {
                         discovery.Active = preferred;
                     }
+                    else
+                    {
+                        _preferredSaveName = "";
+                    }
+                }
+
+                if (discovery.Active != null)
+                {
+                    var schemaKey = discovery.Active.Path + "|" + discovery.Active.Name;
+                    if (!string.Equals(schemaKey, _schemaSaveKey, StringComparison.Ordinal))
+                    {
+                        _schemaSaveKey = schemaKey;
+                        _schemaKeys = SaveLocator.ReadSchemaKeys(discovery.Active.SaveJsonPath);
+                    }
+
+                    discovery.SchemaKeys.Clear();
+                    discovery.SchemaKeys.AddRange(_schemaKeys);
                 }
 
                 Discovery = discovery;
@@ -340,20 +359,35 @@ namespace TFWRCoach.Plugin.Session
             Refresh(force: true);
         }
 
+        public bool UseAutoSave => string.IsNullOrEmpty(_preferredSaveName);
+
         public bool CycleSave()
         {
-            if (Discovery.Saves == null || Discovery.Saves.Count <= 1)
+            if (Discovery.Saves == null || Discovery.Saves.Count == 0)
             {
                 return false;
             }
 
-            var currentName = Discovery.Active?.Name ?? "";
-            var index = Discovery.Saves.FindIndex(
-                s => string.Equals(s.Name, currentName, StringComparison.OrdinalIgnoreCase));
-            var next = Discovery.Saves[(index + 1) % Discovery.Saves.Count];
-            _preferredSaveName = next.Name;
+            if (string.IsNullOrEmpty(_preferredSaveName))
+            {
+                _preferredSaveName = Discovery.Active?.Name ?? Discovery.Saves[0].Name;
+            }
+            else
+            {
+                var index = Discovery.Saves.FindIndex(
+                    s => string.Equals(s.Name, _preferredSaveName, StringComparison.OrdinalIgnoreCase));
+                if (index < 0 || index + 1 >= Discovery.Saves.Count)
+                {
+                    _preferredSaveName = "";
+                }
+                else
+                {
+                    _preferredSaveName = Discovery.Saves[index + 1].Name;
+                }
+            }
+
             Refresh(force: true);
-            return !string.Equals(currentName, next.Name, StringComparison.OrdinalIgnoreCase);
+            return true;
         }
 
         public bool ResetProgress()

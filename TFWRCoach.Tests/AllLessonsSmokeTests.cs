@@ -132,6 +132,21 @@ public sealed class AllLessonsSmokeTests
     }
 
     [Theory]
+    [InlineData(18)]
+    [InlineData(19)]
+    public void ExistingSolutionWithoutCodeChangeDoesNotComplete(int lessonId)
+    {
+        var path = Path.Combine(AppContext.BaseDirectory, "fixtures", "solutions", $"L{lessonId:00}.py");
+        var context = ContextFor(lessonId, File.ReadAllText(path));
+        context.CodeChangedSinceBaseline = false;
+
+        var result = _evaluator.Evaluate(LessonCatalog.Get(lessonId)!, context);
+
+        Assert.False(result.Complete);
+        Assert.False(result.Goals.Single(g => g.Id == "code-changed").Satisfied);
+    }
+
+    [Theory]
     [InlineData(8, "while True:\n    harvest()\n", "code-assign")]
     [InlineData(9, "def foo():\n    foo()\n", "code-function")]
     [InlineData(10, "plant(Entities.Bush)\nprint(1 % 2)\n", "code-plant-tree")]

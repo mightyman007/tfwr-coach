@@ -136,6 +136,44 @@ public sealed class CodeScannerTests
     }
 
     [Fact]
+    public void FindsSubscriptAssignmentAndAssignmentAfterUnbalancedParen()
+    {
+        // Precondition.
+        var subscript = ReportFor("a[0] = 1\n");
+        var unbalanced = ReportFor("f(\ncount = 0\n");
+
+        // Under test / Postcondition.
+        Assert.True(subscript.HasAssignment());
+        Assert.True(unbalanced.HasAssignment());
+    }
+
+    [Fact]
+    public void AssignmentIgnoresLambdaDefaultArguments()
+    {
+        // Precondition.
+        var report = ReportFor("fn = lambda x=1: x\n");
+
+        // Under test.
+        var sites = report.FindAssignmentSites().ToList();
+
+        // Postcondition.
+        Assert.Contains("main.py:1", sites.Select(s => s.FileName + ":" + s.Line));
+        Assert.Single(sites);
+    }
+
+    [Fact]
+    public void SetLiteralIsNotADictionaryLiteral()
+    {
+        // Precondition.
+        var setLiteral = ReportFor("values = {1, 2}\n");
+        var dictLiteral = ReportFor("values = {\"a\": 1}\n");
+
+        // Under test / Postcondition.
+        Assert.False(setLiteral.HasDictLiteral());
+        Assert.True(dictLiteral.HasDictLiteral());
+    }
+
+    [Fact]
     public void FindsDefinedFunctionAndCallButNotDefinitionOrRecursionAlone()
     {
         // Precondition.

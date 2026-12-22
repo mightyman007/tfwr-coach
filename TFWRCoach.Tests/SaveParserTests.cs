@@ -171,6 +171,7 @@ public sealed class SaveParserTests
         Assert.Null(snapshot.DroneX);
         Assert.Null(snapshot.DroneY);
         Assert.Empty(snapshot.Tiles);
+        Assert.Equal(43, snapshot.UnlockedLevelCount());
     }
 
     [Fact]

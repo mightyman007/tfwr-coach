@@ -109,6 +109,13 @@ namespace TFWRCoach.Plugin
             return discovery;
         }
 
+        public static List<string> ReadSchemaKeys(string saveJsonPath)
+        {
+            var keys = new List<string>();
+            ReadSchema(saveJsonPath, keys);
+            return keys;
+        }
+
         private static void ReadSchema(string saveJsonPath, List<string> keys)
         {
             try

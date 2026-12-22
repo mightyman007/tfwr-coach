@@ -593,4 +593,43 @@ public sealed class LessonEvaluatorTests
         Assert.False(result.Satisfied);
         Assert.Contains("unavailable", result.Detail);
     }
+
+    [Fact]
+    public void UnlockedCountDeltaGoalIgnoresNonUnlockEntries()
+    {
+        // Precondition.
+        var baseline = new SaveSnapshot { UnlocksRecognized = true };
+        baseline.Unlocks["loops"] = 1;
+        var current = new SaveSnapshot { UnlocksRecognized = true };
+        current.Unlocks["loops"] = 1;
+        current.Unlocks["north"] = 1;
+        current.Unlocks["true"] = 1;
+        current.Unlocks["entities"] = 1;
+        var goal = new UnlockedCountDeltaGoal("unlocked", "Unlock 1 more thing", 1);
+
+        // Under test.
+        var result = goal.Evaluate(new LessonContext { Baseline = baseline, Current = current });
+
+        // Postcondition.
+        Assert.False(result.Satisfied);
+    }
+
+    [Fact]
+    public void UnlockedCountDeltaGoalCountsUpgradeLevels()
+    {
+        // Precondition.
+        var baseline = new SaveSnapshot { UnlocksRecognized = true };
+        baseline.Unlocks["loops"] = 1;
+        baseline.Unlocks["speed"] = 5;
+        var current = new SaveSnapshot { UnlocksRecognized = true };
+        current.Unlocks["loops"] = 1;
+        current.Unlocks["speed"] = 8;
+        var goal = new UnlockedCountDeltaGoal("unlocked", "Unlock 3 upgrade levels", 3);
+
+        // Under test.
+        var result = goal.Evaluate(new LessonContext { Baseline = baseline, Current = current });
+
+        // Postcondition.
+        Assert.True(result.Satisfied);
+    }
 }

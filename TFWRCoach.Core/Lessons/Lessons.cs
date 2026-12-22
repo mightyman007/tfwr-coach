@@ -106,7 +106,7 @@ namespace TFWRCoach.Core.Lessons
                         .Distinct()
                         .ToList();
                 case CodeCheckKind.DictLiteral:
-                    return report.FindPunctuationSites("{")
+                    return report.FindDictLiteralSites()
                         .Select(site => site.FileName + ":" + site.Line)
                         .Distinct()
                         .ToList();
@@ -440,15 +440,15 @@ namespace TFWRCoach.Core.Lessons
                 };
             }
 
-            var baselineCount = context.Baseline.UnlockedCount();
-            var currentCount = context.Current.UnlockedCount();
+            var baselineCount = context.Baseline.UnlockedLevelCount();
+            var currentCount = context.Current.UnlockedLevelCount();
             var delta = currentCount - baselineCount;
             return new GoalResult
             {
                 Id = Id,
                 Label = Label,
                 Satisfied = delta >= _minDelta,
-                Detail = $"unlocked {baselineCount} -> {currentCount} (need +{_minDelta})"
+                Detail = $"unlocked levels {baselineCount} -> {currentCount} (need +{_minDelta})"
             };
         }
     }
@@ -898,11 +898,10 @@ namespace TFWRCoach.Core.Lessons
                     new CodeGoal("code-companion", "Read a companion request", CodeCheck.Call("get_companion")),
                     new AnyItemDeltaGoal(
                         "state-resource",
-                        "Harvest at least 1 crop (carrot, pumpkin, sunflower, or cactus)",
+                        "Harvest at least 1 crop (carrot, pumpkin, or cactus)",
                         1,
                         "Carrot",
                         "Pumpkin",
-                        "Sunflower",
                         "Cactus")
                 },
                 "lesson-15"),
@@ -966,7 +965,8 @@ namespace TFWRCoach.Core.Lessons
                     new CodeGoal(
                         "code-wait",
                         "Use wait_for() or has_finished()",
-                        CodeCheck.Any(CodeCheck.Call("wait_for"), CodeCheck.Call("has_finished")))
+                        CodeCheck.Any(CodeCheck.Call("wait_for"), CodeCheck.Call("has_finished"))),
+                    new CodeGoal("code-changed", "Change your code for this lesson", CodeCheck.ChangedCode())
                 },
                 "lesson-18"),
 
@@ -987,7 +987,8 @@ namespace TFWRCoach.Core.Lessons
                     new UnlockGoal("unlock-utilities", "Unlock Utilities", "utilities"),
                     new UnlockGoal("unlock-import", "Unlock Import", "import"),
                     new CodeGoal("code-dict", "Use a dictionary literal", CodeCheck.DictLiteral()),
-                    new CodeGoal("code-import", "Import another file", CodeCheck.Keyword("import"))
+                    new CodeGoal("code-import", "Import another file", CodeCheck.Keyword("import")),
+                    new CodeGoal("code-changed", "Change your code for this lesson", CodeCheck.ChangedCode())
                 },
                 "lesson-19"),
 

@@ -6,7 +6,7 @@ TFWR Coach draws a pixel-art HUD on top of the game and follows the 23 lessons f
 
 ## Status
 
-**v1.0.0 — all 23 lessons.** This build:
+**v1.0.1 — all 23 lessons.** This build:
 - covers all 23 lessons from Setup through the Graduation automation project, with recap, task, hints, goals, code checks with `file:line` matches, and state/unlock checks,
 - reads code with argument-aware scans, assignment/function checks, list/dict/modulo checks, and per-save cumulative gains so spending never undoes progress,
 - shows a compact **23-lesson map** with completed (`[x]`), current (`[>]`), and pending (`[ ]`) lessons, plus a course-complete certificate status when all 23 are done,
@@ -51,7 +51,7 @@ Requires .NET SDK 8.
 ```
 dotnet test TFWRCoach.Tests/TFWRCoach.Tests.csproj
 dotnet build TFWRCoach.Plugin/TFWRCoach.Plugin.csproj -c Release
-bash scripts/build-release.sh 1.0.0
+bash scripts/build-release.sh 1.0.1
 ```
 
 `lib/unity/` and `lib/bepinex/` are build-time reference assemblies only. They are gitignored and never redistributed. Copy the Unity 6 modules from the game's `TheFarmerWasReplaced_Data/Managed/` folder into `lib/unity/` and BepInEx's `BepInEx.dll` into `lib/bepinex/` before building; the plugin targets the game's Unity 6 runtime.

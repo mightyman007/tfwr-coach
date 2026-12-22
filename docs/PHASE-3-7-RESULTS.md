@@ -1,8 +1,16 @@
 # Phases 3–7 — Test Results (All 23 Lessons)
 
-Build: `v1.0.0`. Environment: Proton Experimental, Unity 6000.0.43f1, BepInEx 5.4.23.2.
+Build: `v1.0.1` (v1.0.0 review fixes; v1.0.0 evidence retained below). Environment: Proton Experimental, Unity 6000.0.43f1, BepInEx 5.4.23.2.
 
-## Verified
+## Verified (v1.0.1)
+
+- Unit tests: **101/101 passing**. Plugin Release build: **0 warnings, 0 errors**.
+- Lessons 18 and 19 require code changed since activation (`ExistingSolutionWithoutCodeChangeDoesNotComplete` tests).
+- Unlock-level counting ignores non-unlock save entries, counts upgrade levels, and counts 43 levels on the real-schema fixture.
+- Scanner tests cover subscript assignment, lambda defaults, unbalanced-paren recovery, dict-vs-set literals, and function continuation lines.
+- Reset save rollback tested; installed DLLs match clean release; logs clean; player `.py` unchanged.
+
+## Verified (v1.0.0)
 
 - Unit tests: **93/93 passing**. Plugin Release build: **0 warnings, 0 errors**.
 - **23-lesson smoke suite**: solution fixture for every lesson 1–23 passes the evaluator; wrong-code tests fail the intended checks for lessons 8–23.

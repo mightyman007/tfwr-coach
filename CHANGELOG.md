@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.1 — v1.0.0 review fixes
+
+- Lessons 18 and 19 now require a code change since activation (`code-changed`), so existing unlocks + pre-existing code no longer auto-complete them.
+- `UnlockedCountDeltaGoal` now counts only the 34 real game `Unlocks` entries and sums levels, so upgrades count and non-unlock save entries (`north`, `true`, `entities`, etc.) do not; real fixture counts 43 levels.
+- Scanner: subscript assignments (`a[0] = 1`), lambda default arguments excluded, unbalanced-open-paren recovery at column 1, continuation lines inside brackets keep function body ranges intact, set literals no longer satisfy dictionary literal checks.
+- Lesson 15 removes the nonexistent Sunflower item from its harvest-any goal.
+- Copy diagnostics now includes the populated schema, Unity version, game path, persistent data path, saves path, and save folder names.
+- Next save cycles through saves and back to automatic most-recent tracking.
+- Reset progress requires at least 1 second between the two clicks and rolls back in memory if saving fails.
+- Map marks a completed current lesson in gold `[x]` with legend.
+- Tests: 101 passing.
+
 ## 1.0.0 — all 23 lessons (Phases 3–7)
 
 - Added lessons 8–23: Variables, Functions, Trees, Lists, Pumpkins, Sunflowers, Cactus, Polyculture, Mazes, Dinosaurs, Megafarm, Dictionaries/Utilities/Imports, Costs/Auto-Unlock, Timing/Simulation/Debug, Leaderboard, and Graduation, with cards, hints, goals, code checks, unlock checks, and state deltas.
