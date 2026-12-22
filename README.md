@@ -6,7 +6,7 @@ TFWR Coach draws a pixel-art HUD on top of the game and follows the 23 lessons f
 
 ## Status
 
-**v1.1.0 — all 23 lessons with interactive Lesson Tree.** This build:
+**v1.1.1 — all 23 lessons with interactive Lesson Tree.** This build:
 - covers all 23 lessons from Setup through the Graduation automation project, with recap, task, hints, goals, code checks with `file:line` matches, and state/unlock checks,
 - reads code with argument-aware scans, assignment/function checks, list/dict/modulo checks, and per-save cumulative gains so spending never undoes progress,
 - shows an interactive **Lesson Tree** grouped by course Part with collapsible accordion branches, compressed to the current Part by default, status markers (`[x]` completed, `[>]` current, `[ ]` pending), and click-to-jump to any lesson; header shows completion progress and a course-complete status at 23/23,

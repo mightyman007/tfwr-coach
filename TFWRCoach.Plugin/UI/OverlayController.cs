@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using BepInEx.Logging;
 using TFWRCoach.Core.Lessons;
 using TFWRCoach.Plugin.Session;
@@ -102,7 +101,7 @@ namespace TFWRCoach.Plugin
             ApplyVisibility();
             UpdateUi();
 
-            _log.LogInfo("TFWR Coach Phase 1 UI initialized (uGUI).");
+            _log.LogInfo("TFWR Coach UI initialized (uGUI).");
         }
 
         private void Update()
@@ -674,6 +673,7 @@ namespace TFWRCoach.Plugin
 
             var button = go.GetComponent<Button>();
             button.targetGraphic = image;
+            button.navigation = new Navigation { mode = Navigation.Mode.None };
             var colors = button.colors;
             colors.normalColor = Color.white;
             colors.highlightedColor = new Color(1.2f, 1.2f, 1.2f, 1f);
@@ -683,7 +683,14 @@ namespace TFWRCoach.Plugin
             colors.colorMultiplier = 1f;
             colors.fadeDuration = 0.05f;
             button.colors = colors;
-            button.onClick.AddListener(() => onClick());
+            button.onClick.AddListener(() =>
+            {
+                onClick();
+                if (EventSystem.current != null)
+                {
+                    EventSystem.current.SetSelectedGameObject(null);
+                }
+            });
 
             var element = go.GetComponent<LayoutElement>();
             element.preferredHeight = 28f;
@@ -733,6 +740,11 @@ namespace TFWRCoach.Plugin
 
         private void ToggleHints()
         {
+            if (_treeVisible)
+            {
+                return;
+            }
+
             _hintsVisible = !_hintsVisible;
             UpdateUi();
         }
@@ -757,7 +769,11 @@ namespace TFWRCoach.Plugin
 
         private void SelectFromTree(int lessonId)
         {
-            _session?.SelectLesson(lessonId);
+            if (_session != null && _session.LessonId != lessonId)
+            {
+                _session.SelectLesson(lessonId);
+            }
+
             _treeVisible = false;
             UpdateUi();
         }
@@ -1049,7 +1065,7 @@ namespace TFWRCoach.Plugin
                 var age = _session.HasSave
                     ? Math.Max(0, (int)(DateTime.UtcNow - _session.LastSaveWriteUtc.ToUniversalTime()).TotalSeconds)
                     : 0;
-                _footerText.text = "F8 hide · F6 hints · F7/9 nav · F10 tree · F11 settings · " + saveName +
+                _footerText.text = "F8 hide · F6 hints · F7/9 nav · F10 " + (_treeVisible ? "back" : "tree") + " · F11 settings · " + saveName +
                     " · save " + age + "s ago · " + _session.Code.Files.Count + " code files" +
                     " · code " + (_session.CodeChangedSinceBaseline ? "changed" : "unchanged");
             }
@@ -1090,9 +1106,13 @@ namespace TFWRCoach.Plugin
             {
                 _treeHeaderText.gameObject.SetActive(_treeVisible);
                 var complete = lessons.Count > 0 && _session.CompletedCount >= lessons.Count;
+                var errorLine = string.IsNullOrEmpty(_session.Error)
+                    ? ""
+                    : "\n<color=#F2B65A>" + _session.Error + "</color>";
                 _treeHeaderText.text = "LESSON TREE · " + _session.CompletedCount + "/" + lessons.Count + " complete" +
                     (complete ? " · Course complete!" : "") +
-                    "\nCurrent " + currentLesson.Id + ": " + currentLesson.Title;
+                    "\nCurrent " + currentLesson.Id + ": " + currentLesson.Title +
+                    errorLine;
             }
 
             foreach (var row in _treePartRows)
