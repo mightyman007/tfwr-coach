@@ -164,6 +164,7 @@ namespace TFWRCoach.Core.Code
 
             var files = System.IO.Directory
                 .GetFiles(directory, "*.py", System.IO.SearchOption.TopDirectoryOnly)
+                .Where(f => !string.Equals(System.IO.Path.GetFileName(f), "__builtins__.py", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
                 .ToList();
 

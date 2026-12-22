@@ -106,6 +106,35 @@ public sealed class SaveParserTests
     }
 
     [Fact]
+    public void ParsesRealSerializeListAndSuffixUnlockLevels()
+    {
+        const string json = """
+        {
+          "items": {
+            "serializeList": [
+              { "name": "hay", "nr": 70810.0 },
+              { "name": "wood", "nr": 31537.0 }
+            ]
+          },
+          "unlocks": ["grass_5", "loops", "carrots_4", "speed_5"],
+          "version": 3
+        }
+        """;
+
+        var snapshot = _parser.Parse(json, "/tmp/save.json", "Save0");
+
+        Assert.True(snapshot.InventoryRecognized);
+        Assert.True(snapshot.UnlocksRecognized);
+        Assert.Equal(70810, snapshot.Item("Hay"));
+        Assert.Equal(31537, snapshot.Item("Wood"));
+        Assert.Equal(5, snapshot.Unlock("grass"));
+        Assert.Equal(1, snapshot.Unlock("Loops"));
+        Assert.Equal(4, snapshot.Unlock("Carrots"));
+        Assert.Equal(5, snapshot.Unlock("Speed"));
+        Assert.False(snapshot.IsPartial);
+    }
+
+    [Fact]
     public void ItemDeltaUsesBaseline()
     {
         var baseline = new SaveSnapshot();

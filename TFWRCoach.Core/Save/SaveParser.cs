@@ -152,10 +152,13 @@ namespace TFWRCoach.Core.Save
         {
             if (token is JObject obj)
             {
-                var nestedItems = Find(obj, "items") ?? Find(obj, "entries") ?? Find(obj, "values");
-                if (nestedItems is JArray || nestedItems is JObject)
+                foreach (var key in new[] { "serializeList", "items", "entries", "values", "list" })
                 {
-                    ReadInventoryToken(nestedItems!, target);
+                    var nested = Find(obj, key);
+                    if (nested is JArray || nested is JObject)
+                    {
+                        ReadInventoryToken(nested!, target);
+                    }
                 }
 
                 ReadNumberMap(obj, target);
@@ -175,6 +178,7 @@ namespace TFWRCoach.Core.Save
                                                 Find(itemObject, "type"));
                         var amount = Find(itemObject, "amount") ??
                                      Find(itemObject, "count") ??
+                                     Find(itemObject, "nr") ??
                                      Find(itemObject, "value") ??
                                      Find(itemObject, "quantity");
                         if (!string.IsNullOrWhiteSpace(name) && TryDouble(amount, out var value))
@@ -221,13 +225,13 @@ namespace TFWRCoach.Core.Save
                 {
                     if (property.Value.Type == JTokenType.Boolean)
                     {
-                        target[SaveSnapshot.Normalize(property.Name)] = property.Value.Value<bool>() ? 1 : 0;
+                        AddUnlock(target, property.Name, property.Value.Value<bool>() ? 1 : 0);
                         continue;
                     }
 
                     if (TryInt(property.Value, out var level))
                     {
-                        target[SaveSnapshot.Normalize(property.Name)] = level;
+                        AddUnlock(target, property.Name, level);
                         continue;
                     }
 
@@ -236,7 +240,7 @@ namespace TFWRCoach.Core.Save
                         var levelToken = Find(nested, "level") ?? Find(nested, "value") ?? Find(nested, "count");
                         if (TryInt(levelToken, out var nestedLevel))
                         {
-                            target[SaveSnapshot.Normalize(property.Name)] = nestedLevel;
+                            AddUnlock(target, property.Name, nestedLevel);
                         }
                     }
                 }
@@ -259,7 +263,7 @@ namespace TFWRCoach.Core.Save
                                     Find(itemObject, "count");
                         if (!string.IsNullOrWhiteSpace(name))
                         {
-                            target[SaveSnapshot.Normalize(name!)] = TryInt(level, out var parsed) ? parsed : 1;
+                            AddUnlock(target, name!, TryInt(level, out var parsed) ? parsed : 1);
                         }
 
                         continue;
@@ -268,10 +272,40 @@ namespace TFWRCoach.Core.Save
                     var text = item?.ToString();
                     if (!string.IsNullOrWhiteSpace(text))
                     {
-                        target[SaveSnapshot.Normalize(text!)] = 1;
+                        AddUnlock(target, text!, 1);
                     }
                 }
             }
+        }
+
+        private static void AddUnlock(IDictionary<string, int> target, string rawName, int level)
+        {
+            var name = (rawName ?? "").Trim();
+            if (name.Length == 0)
+            {
+                return;
+            }
+
+            var suffixLevel = 0;
+            var underscore = name.LastIndexOf('_');
+            if (underscore > 0 &&
+                int.TryParse(name.Substring(underscore + 1), NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSuffix))
+            {
+                suffixLevel = parsedSuffix;
+                name = name.Substring(0, underscore);
+            }
+
+            var finalLevel = level;
+            if (suffixLevel > 0 && finalLevel <= 1)
+            {
+                finalLevel = suffixLevel;
+            }
+            else if (suffixLevel > finalLevel)
+            {
+                finalLevel = suffixLevel;
+            }
+
+            target[SaveSnapshot.Normalize(name)] = finalLevel;
         }
 
         private static void ReadTiles(JObject root, SaveSnapshot snapshot)

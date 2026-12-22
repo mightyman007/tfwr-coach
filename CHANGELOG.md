@@ -12,9 +12,12 @@
 - “Copy diagnostics” copies a short report to the clipboard.
 - Read-only: no Harmony patches, no game-state changes, no code execution.
 
-### Review fixes
+### Review fixes and in-game findings
 
-- Legacy `Input` polling is guarded; an IMGUI keydown fallback keeps `F8` working if the new Input System is active.
+- Legacy `Input` polling is guarded; an IMGUI keydown fallback keeps `F8` working if the new Input System is active. Fixed double-toggle between `Update` and `OnGUI`.
+- Real save schema supported: `items.serializeList` (`name`/`nr`) and `unlocks` string arrays with `_N` suffixes.
+- `__builtins__.py` excluded from player code files.
+- Solid dark pixel-styled panel with readable text; default position moved below the resource HUD.
 - Missing/unrecognized inventory no longer counts as “0 baseline”; state goals show “state unavailable” instead of completing from pre-existing resources.
 - Progress writes use an atomic replace with a rolling `.bak`; corrupt files are preserved and recovered from the backup.
 - `save.json` parsing never throws; invalid or mid-write files return a partial snapshot with warnings.

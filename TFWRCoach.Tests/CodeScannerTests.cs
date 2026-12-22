@@ -55,6 +55,7 @@ public sealed class CodeScannerTests
         {
             File.WriteAllText(Path.Combine(dir, "main.py"), "while True:\n    harvest()\n");
             File.WriteAllText(Path.Combine(dir, "helpers.py"), "def farm():\n    pass\n");
+            File.WriteAllText(Path.Combine(dir, "__builtins__.py"), "def harvest():\n    pass\n");
 
             var report = new CodeScanner().ScanDirectory(dir);
 

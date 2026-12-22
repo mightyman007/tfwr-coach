@@ -80,7 +80,9 @@ namespace TFWRCoach.Plugin
                         SaveJsonPath = saveJson,
                         LastWriteUtc = File.GetLastWriteTimeUtc(saveJson)
                     };
-                    info.CodeFiles.AddRange(Directory.GetFiles(directory, "*.py", SearchOption.TopDirectoryOnly));
+                    info.CodeFiles.AddRange(Directory
+                        .GetFiles(directory, "*.py", SearchOption.TopDirectoryOnly)
+                        .Where(f => !string.Equals(Path.GetFileName(f), "__builtins__.py", StringComparison.OrdinalIgnoreCase)));
                     discovery.Saves.Add(info);
                 }
 

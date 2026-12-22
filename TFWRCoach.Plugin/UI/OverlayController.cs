@@ -13,10 +13,14 @@ namespace TFWRCoach.Plugin
         private ManualLogSource? _log;
         private bool _visible;
         private bool _inputWarningLogged;
+        private bool _inputUnavailable;
         private Rect _windowRect = new Rect(40, 40, 520, 340);
         private string _status = "";
         private GUIStyle? _titleStyle;
         private GUIStyle? _smallStyle;
+        private GUIStyle? _windowStyle;
+        private Texture2D? _panelTexture;
+        private bool _loggedFirstDraw;
 
         public void Initialize(CoachConfig config, SaveDiscovery discovery, ManualLogSource log)
         {
@@ -48,6 +52,7 @@ namespace TFWRCoach.Plugin
             }
             catch (Exception ex)
             {
+                _inputUnavailable = true;
                 if (!_inputWarningLogged)
                 {
                     _inputWarningLogged = true;
@@ -72,6 +77,54 @@ namespace TFWRCoach.Plugin
             {
                 // Config persistence must never crash shutdown.
             }
+
+            if (_panelTexture != null)
+            {
+                Destroy(_panelTexture);
+                _panelTexture = null;
+            }
+        }
+
+        private void EnsureStyles()
+        {
+            if (_smallStyle != null && _windowStyle != null)
+            {
+                return;
+            }
+
+            _panelTexture = new Texture2D(1, 1, TextureFormat.RGBA32, false);
+            _panelTexture.SetPixel(0, 0, new Color(0.055f, 0.1f, 0.075f, 0.97f));
+            _panelTexture.Apply();
+
+            _windowStyle = new GUIStyle(GUI.skin.window)
+            {
+                fontSize = 12,
+                fontStyle = FontStyle.Bold,
+                padding = new RectOffset(12, 12, 28, 12)
+            };
+            foreach (var state in new[]
+                     {
+                         _windowStyle.normal, _windowStyle.hover, _windowStyle.active, _windowStyle.focused,
+                         _windowStyle.onNormal, _windowStyle.onHover, _windowStyle.onActive, _windowStyle.onFocused
+                     })
+            {
+                state.background = _panelTexture;
+                state.textColor = new Color(1f, 0.86f, 0.6f);
+            }
+
+            _titleStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 14,
+                fontStyle = FontStyle.Bold
+            };
+            _titleStyle.normal.textColor = new Color(1f, 0.86f, 0.6f);
+
+            _smallStyle = new GUIStyle(GUI.skin.label)
+            {
+                fontSize = 12,
+                wordWrap = true
+            };
+            _smallStyle.normal.textColor = new Color(0.94f, 0.96f, 0.9f);
         }
 
         private void OnGUI()
@@ -81,9 +134,11 @@ namespace TFWRCoach.Plugin
                 return;
             }
 
-            // IMGUI fallback for games that disable the legacy Input module.
+            // IMGUI fallback only if legacy Input is unavailable; otherwise both paths
+            // would see the same keydown and toggle twice in one frame.
             var current = Event.current;
-            if (current != null &&
+            if (_inputUnavailable &&
+                current != null &&
                 current.type == EventType.KeyDown &&
                 current.keyCode == _config.ToggleKey.Value)
             {
@@ -95,6 +150,11 @@ namespace TFWRCoach.Plugin
             if (!_visible)
             {
                 return;
+            }
+
+            if (Event.current != null && Event.current.type == EventType.MouseDown)
+            {
+                _log?.LogInfo("Overlay MouseDown gui=" + Event.current.mousePosition + " input=" + Input.mousePosition);
             }
 
             var scale = Mathf.Clamp(_config.Scale.Value, 0.75f, 1.5f);
@@ -110,24 +170,20 @@ namespace TFWRCoach.Plugin
 
             var previousColor = GUI.color;
             GUI.color = new Color(1f, 1f, 1f, Mathf.Clamp(_config.Opacity.Value, 0.7f, 1f));
-            _windowRect = GUILayout.Window(WindowId, _windowRect, DrawWindow, "TFWR COACH — Phase 0");
+            EnsureStyles();
+            if (!_loggedFirstDraw)
+            {
+                _loggedFirstDraw = true;
+                _log?.LogInfo("Overlay OnGUI first draw at " + Screen.width + "x" + Screen.height + ".");
+            }
+
+            _windowRect = GUILayout.Window(WindowId, _windowRect, DrawWindow, "TFWR COACH — Phase 0", _windowStyle);
             GUI.color = previousColor;
             GUI.matrix = previousMatrix;
         }
 
         private void DrawWindow(int id)
         {
-            _titleStyle ??= new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 14,
-                fontStyle = FontStyle.Bold
-            };
-            _smallStyle ??= new GUIStyle(GUI.skin.label)
-            {
-                fontSize = 11,
-                wordWrap = true
-            };
-
             GUILayout.Label("Read-only overlay discovery build", _titleStyle);
             GUILayout.Label("F8 toggles · drag the title bar to move", _smallStyle);
             GUILayout.Space(4);
@@ -155,6 +211,7 @@ namespace TFWRCoach.Plugin
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Refresh", GUILayout.Height(24)))
             {
+                _log?.LogInfo("Refresh clicked");
                 _discovery = SaveLocator.Discover();
                 _status = "Refreshed.";
                 _log?.LogInfo(_discovery.ToLogString());
@@ -162,12 +219,14 @@ namespace TFWRCoach.Plugin
 
             if (GUILayout.Button("Copy diagnostics", GUILayout.Height(24)))
             {
+                _log?.LogInfo("Copy clicked");
                 GUIUtility.systemCopyBuffer = BuildDiagnostics();
                 _status = "Diagnostics copied to clipboard.";
             }
 
             if (GUILayout.Button("Hide", GUILayout.Height(24)))
             {
+                _log?.LogInfo("Hide clicked");
                 _visible = false;
             }
 

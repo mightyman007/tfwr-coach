@@ -40,13 +40,15 @@ The folder should contain:
 - `TFWRCoach.Core.dll`
 - `Newtonsoft.Json.dll`
 
-## 4. Launch options (only if needed)
+## 4. Launch options (required on the tested Proton setup)
 
-If the plugin does not load, set these launch options for the game in Steam:
+The game did not load BepInEx via Steam until the `winhttp` override was set. Set these launch options for the game in Steam:
 
 ```
 WINEDLLOVERRIDES="winhttp=n,b" %command%
 ```
+
+Without this, BepInEx's `winhttp.dll` is not loaded and `LogOutput.log` is never created.
 
 ## 5. Verify
 
