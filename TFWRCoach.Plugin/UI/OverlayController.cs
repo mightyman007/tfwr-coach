@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text;
 using BepInEx.Logging;
 using TFWRCoach.Core.Lessons;
 using TFWRCoach.Plugin.Session;
