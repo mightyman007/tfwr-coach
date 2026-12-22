@@ -119,7 +119,7 @@ namespace TFWRCoach.Plugin
                 PositionBadge();
             }
 
-            if (!_visible || _session == null)
+            if (_session == null)
             {
                 return;
             }
@@ -128,7 +128,10 @@ namespace TFWRCoach.Plugin
             {
                 _lastRefresh = Time.unscaledTime;
                 _session.Refresh();
-                UpdateUi();
+                if (_visible)
+                {
+                    UpdateUi();
+                }
             }
         }
 

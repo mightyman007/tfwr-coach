@@ -48,7 +48,7 @@ Requires .NET SDK 8.
 ```
 dotnet test TFWRCoach.Tests/TFWRCoach.Tests.csproj
 dotnet build TFWRCoach.Plugin/TFWRCoach.Plugin.csproj -c Release
-bash scripts/build-release.sh 0.1.1
+bash scripts/build-release.sh 0.1.2
 ```
 
 `lib/unity/` and `lib/bepinex/` are build-time reference assemblies only. They are gitignored and never redistributed. Copy the Unity 6 modules from the game's `TheFarmerWasReplaced_Data/Managed/` folder into `lib/unity/` and BepInEx's `BepInEx.dll` into `lib/bepinex/` before building; the plugin targets the game's Unity 6 runtime.

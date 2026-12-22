@@ -20,8 +20,10 @@ namespace TFWRCoach.Plugin.Session
         private readonly CodeScanner _scanner = new CodeScanner();
         private readonly ManualLogSource _log;
         private string _lastSaveKey = "";
-        private string _lastGainsKey = "";
+        private string _cacheSaveKey = "";
         private string _cacheSignature = "";
+        private bool _cacheValid;
+        private bool _syncGainsOnNextRefresh;
 
         public LessonSession(ProgressStore progress, IEnumerable<LessonDefinition> lessons, ManualLogSource log)
         {
@@ -80,8 +82,10 @@ namespace TFWRCoach.Plugin.Session
                     Snapshot = new SaveSnapshot();
                     Code = new CodeReport();
                     _lastSaveKey = "";
-                    _lastGainsKey = "";
+                    _cacheSaveKey = "";
                     _cacheSignature = "";
+                    _cacheValid = false;
+                    _syncGainsOnNextRefresh = false;
                     return;
                 }
 
@@ -92,39 +96,60 @@ namespace TFWRCoach.Plugin.Session
                 if (!string.Equals(key, _lastSaveKey, StringComparison.Ordinal))
                 {
                     _lastSaveKey = key;
-                    _lastGainsKey = "";
+                    _cacheSaveKey = "";
                     _cacheSignature = "";
+                    _cacheValid = false;
+                    _syncGainsOnNextRefresh = false;
                     var savedLesson = _progress.GetSelectedLesson(active.Path, active.Name);
                     if (savedLesson != 0 && _lessons.Any(l => l.Id == savedLesson))
                     {
                         LessonId = savedLesson;
+                    }
+                    else if (_lessons.Count > 0)
+                    {
+                        LessonId = _lessons[0].Id;
                     }
 
                     _log.LogInfo("TFWR Coach tracking save " + active.Name);
                 }
 
                 var signature = BuildSignature(active);
+                string? codeWarning = null;
                 if (force ||
-                    !string.Equals(signature, _cacheSignature, StringComparison.Ordinal) ||
-                    !string.Equals(Snapshot.SavePath, active.Path, StringComparison.Ordinal))
+                    !_cacheValid ||
+                    !string.Equals(_cacheSaveKey, key, StringComparison.Ordinal) ||
+                    !string.Equals(signature, _cacheSignature, StringComparison.Ordinal))
                 {
                     Snapshot = _parser.ParseFile(active.SaveJsonPath);
                     var scanned = _scanner.ScanDirectory(active.Path);
                     if (scanned.HasReadErrors && Code.Files.Count > 0 && !Code.HasReadErrors)
                     {
-                        _log.LogWarning(
-                            "Keeping last readable code snapshot; scanner warnings: " +
-                            string.Join("; ", scanned.Warnings));
+                        codeWarning = "Code read warning: " + string.Join("; ", scanned.Warnings);
+                        _log.LogWarning("Keeping last readable code snapshot; " + codeWarning);
                     }
                     else
                     {
                         Code = scanned;
                     }
 
-                    _cacheSignature = signature;
+                    if (Snapshot.ParseError == null && !scanned.HasReadErrors)
+                    {
+                        _cacheSignature = signature;
+                        _cacheSaveKey = key;
+                        _cacheValid = true;
+                    }
+                    else
+                    {
+                        _cacheValid = false;
+                    }
                 }
 
                 var refreshError = Snapshot.ParseError;
+                if (refreshError == null && codeWarning != null)
+                {
+                    refreshError = codeWarning;
+                }
+
                 if (refreshError == null && !Snapshot.InventoryRecognized)
                 {
                     refreshError = "Waiting for inventory data in save.json (goals need a recognized inventory).";
@@ -152,22 +177,34 @@ namespace TFWRCoach.Plugin.Session
                         StringComparison.OrdinalIgnoreCase);
 
                 Dictionary<string, double>? gains = null;
-                if (Snapshot.ParseError == null && Snapshot.InventoryRecognized && !state.Completed)
+                if (Snapshot.ParseError == null && Snapshot.InventoryRecognized)
                 {
-                    var gainsKey = key + "|" + LessonId;
                     try
                     {
-                        if (!string.Equals(_lastGainsKey, gainsKey, StringComparison.Ordinal))
+                        if (state.Completed)
                         {
-                            _progress.SyncLessonInventory(active.Path, active.Name, LessonId, Snapshot);
-                            _lastGainsKey = gainsKey;
+                            _syncGainsOnNextRefresh = false;
+                            if (state.CumulativeGains != null)
+                            {
+                                gains = new Dictionary<string, double>(
+                                    state.CumulativeGains, StringComparer.OrdinalIgnoreCase);
+                            }
                         }
-
-                        var updated = _progress.UpdateGains(active.Path, active.Name, LessonId, Snapshot);
-                        if (updated?.CumulativeGains != null)
+                        else
                         {
-                            gains = new Dictionary<string, double>(
-                                updated.CumulativeGains, StringComparer.OrdinalIgnoreCase);
+                            if (_syncGainsOnNextRefresh &&
+                                _progress.SyncLessonInventory(active.Path, active.Name, LessonId, Snapshot))
+                            {
+                                _syncGainsOnNextRefresh = false;
+                            }
+
+                            var updated = _progress.UpdateGains(
+                                active.Path, active.Name, LessonId, Snapshot);
+                            if (updated?.CumulativeGains != null)
+                            {
+                                gains = new Dictionary<string, double>(
+                                    updated.CumulativeGains, StringComparer.OrdinalIgnoreCase);
+                            }
                         }
                     }
                     catch (Exception ex)
@@ -197,7 +234,6 @@ namespace TFWRCoach.Plugin.Session
                     try
                     {
                         _progress.CompleteLesson(active.Path, active.Name, LessonId);
-                        state.Completed = true;
                     }
                     catch (Exception ex)
                     {
@@ -264,6 +300,7 @@ namespace TFWRCoach.Plugin.Session
             }
 
             LessonId = id;
+            _syncGainsOnNextRefresh = true;
             if (HasSave)
             {
                 try
@@ -300,7 +337,7 @@ namespace TFWRCoach.Plugin.Session
                     LessonId,
                     Snapshot,
                     Code.CombinedHash);
-                _lastGainsKey = "";
+                _syncGainsOnNextRefresh = false;
             }
             catch (Exception ex)
             {

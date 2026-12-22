@@ -1,11 +1,21 @@
 # Changelog
 
+## 0.1.2 — Phase 1 follow-up fixes
+
+- Pending state-goal gains are no longer dropped on game launch or save switch; gains sync only when the player switches lessons, while legacy progress with no stored inventory snapshot is initialized safely.
+- The HUD keeps polling save state while hidden, so gains gathered with F8 hidden are captured.
+- Fixed the save/code mtime cache (it previously compared against the wrong path and re-read everything every 0.75 s); failed reads are no longer cached and retry on the next poll.
+- Stale-code read errors are shown in the HUD instead of only in the log.
+- Gain inventory sync, gain updates, and selected-lesson writes now roll back in memory when saving progress fails.
+- Completed lessons keep showing cumulative gain details; switching to a save without a stored selected lesson resets to lesson 1.
+- Tests: 39 passing.
+
 ## 0.1.1 — Phase 1 review fixes
 
 - EventSystem handoff: the plugin only creates its own EventSystem when the game has none and steps aside when the game's EventSystem appears, so game menus and editor keep their own input.
 - State goals now use cumulative gains (increases between refreshes) instead of net change, so spending hay or wood on unlocks never undoes progress; gains gathered away from a lesson are not carried into it when you switch lessons.
 - Lessons wait to activate until `save.json` and player code are readable with a recognized inventory; an existing unrecognized baseline is automatically re-taken.
-- Failed progress/completion saves stay pending and retry on the next refresh, with the error shown in the HUD.
+- Failed completion saves stay pending and retry on the next refresh, with the error shown in the HUD. (Gain-save rollback/retry was completed in 0.1.2.)
 - Selected lesson is remembered per save; config-path fallback no longer writes to the temp directory.
 - Overlay layout: text boxes size to their content, the panel re-clamps on resize/scale changes, collapsed badge follows the dragged panel, drag speed is correct at all scales, and F6/F7/F9 are ignored while collapsed.
 - Save/code polling is cached by file modification time and length, and the save schema is only parsed at startup.

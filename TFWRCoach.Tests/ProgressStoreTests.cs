@@ -366,4 +366,109 @@ public sealed class ProgressStoreTests
             Directory.Delete(dir, recursive: true);
         }
     }
+
+    [Fact]
+    public void GainsContinueAfterReloadWithoutSync()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            var baseline = new SaveSnapshot { InventoryRecognized = true };
+            baseline.Inventory["Hay"] = 100;
+            store.ActivateLesson("/saves/A", "A", 3, baseline, "hash");
+
+            var first = new SaveSnapshot { InventoryRecognized = true };
+            first.Inventory["Hay"] = 110;
+            store.UpdateGains("/saves/A", "A", 3, first);
+            Assert.Equal(10, store.GetLesson("/saves/A", "A", 3)!.CumulativeGains["hay"]);
+
+            var reloaded = new ProgressStore(path);
+            var second = new SaveSnapshot { InventoryRecognized = true };
+            second.Inventory["Hay"] = 125;
+            reloaded.UpdateGains("/saves/A", "A", 3, second);
+
+            var state = reloaded.GetLesson("/saves/A", "A", 3)!;
+            Assert.Equal(25, state.CumulativeGains["hay"]);
+            Assert.True(state.LastInventoryInitialized);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void LegacyProgressWithEmptyLastInventoryDoesNotCountExistingStock()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            var baseline = new SaveSnapshot { InventoryRecognized = true };
+            baseline.Inventory["Hay"] = 100;
+            store.ActivateLesson("/saves/A", "A", 1, baseline, "hash");
+
+            var state = store.GetLesson("/saves/A", "A", 1)!;
+            state.LastInventory.Clear();
+            state.LastInventoryInitialized = false;
+            store.Save();
+
+            var reloaded = new ProgressStore(path);
+            var current = new SaveSnapshot { InventoryRecognized = true };
+            current.Inventory["Hay"] = 500;
+            reloaded.UpdateGains("/saves/A", "A", 1, current);
+
+            var updated = reloaded.GetLesson("/saves/A", "A", 1)!;
+            Assert.False(updated.CumulativeGains.ContainsKey("hay"));
+            Assert.Equal(500, updated.LastInventory["hay"]);
+            Assert.True(updated.LastInventoryInitialized);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void FailedGainSaveRollsBackInMemory()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        var blocker = path + ".tmp";
+        try
+        {
+            var store = new ProgressStore(path);
+            var baseline = new SaveSnapshot { InventoryRecognized = true };
+            baseline.Inventory["Hay"] = 100;
+            store.ActivateLesson("/saves/A", "A", 1, baseline, "hash");
+
+            Directory.CreateDirectory(blocker);
+            var current = new SaveSnapshot { InventoryRecognized = true };
+            current.Inventory["Hay"] = 150;
+            Assert.ThrowsAny<Exception>(() => store.UpdateGains("/saves/A", "A", 1, current));
+
+            var state = store.GetLesson("/saves/A", "A", 1)!;
+            Assert.False(state.CumulativeGains.ContainsKey("hay"));
+            Assert.Equal(100, state.LastInventory["hay"]);
+
+            Directory.Delete(blocker);
+            store.UpdateGains("/saves/A", "A", 1, current);
+            Assert.Equal(50, store.GetLesson("/saves/A", "A", 1)!.CumulativeGains["hay"]);
+        }
+        finally
+        {
+            if (Directory.Exists(blocker))
+            {
+                Directory.Delete(blocker);
+            }
+
+            Directory.Delete(dir, recursive: true);
+        }
+    }
 }

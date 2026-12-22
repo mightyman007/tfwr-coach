@@ -27,6 +27,7 @@ namespace TFWRCoach.Core.Progress
             new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, double> LastInventory { get; set; } =
             new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+        public bool LastInventoryInitialized { get; set; }
 
         public SaveSnapshot ToBaselineSnapshot(string savePath, string saveName)
         {
@@ -136,8 +137,17 @@ namespace TFWRCoach.Core.Progress
                     return;
                 }
 
+                var previous = save.SelectedLessonId;
                 save.SelectedLessonId = lessonId;
-                Save();
+                try
+                {
+                    Save();
+                }
+                catch
+                {
+                    save.SelectedLessonId = previous;
+                    throw;
+                }
             }
         }
 
@@ -179,6 +189,7 @@ namespace TFWRCoach.Core.Progress
                 state.BaselineInventoryRecognized = baseline.InventoryRecognized;
                 state.CumulativeGains = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
                 state.LastInventory = new Dictionary<string, double>(baseline.Inventory, StringComparer.OrdinalIgnoreCase);
+                state.LastInventoryInitialized = true;
                 Save();
                 return state;
             }
@@ -218,6 +229,29 @@ namespace TFWRCoach.Core.Progress
                     return state;
                 }
 
+                var previousLast = CopyInventory(state.LastInventory);
+                var previousGains = CopyInventory(state.CumulativeGains);
+                var previousInitialized = state.LastInventoryInitialized;
+
+                if (!state.LastInventoryInitialized && previousLast.Count == 0)
+                {
+                    state.LastInventory = CopyInventory(current.Inventory);
+                    state.CumulativeGains = previousGains;
+                    state.LastInventoryInitialized = true;
+                    try
+                    {
+                        Save();
+                    }
+                    catch
+                    {
+                        RestoreGains(state, previousLast, previousGains, previousInitialized);
+                        throw;
+                    }
+
+                    return state;
+                }
+
+                state.LastInventoryInitialized = true;
                 if (state.LastInventory == null)
                 {
                     state.LastInventory = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
@@ -234,7 +268,7 @@ namespace TFWRCoach.Core.Progress
                     keys.Add(key);
                 }
 
-                var changed = false;
+                var changed = !previousInitialized;
                 foreach (var key in keys)
                 {
                     var previous = state.LastInventory.TryGetValue(key, out var p) ? p : 0d;
@@ -256,7 +290,15 @@ namespace TFWRCoach.Core.Progress
 
                 if (changed)
                 {
-                    Save();
+                    try
+                    {
+                        Save();
+                    }
+                    catch
+                    {
+                        RestoreGains(state, previousLast, previousGains, previousInitialized);
+                        throw;
+                    }
                 }
 
                 return state;
@@ -282,11 +324,41 @@ namespace TFWRCoach.Core.Progress
                     return false;
                 }
 
-                state.LastInventory = new Dictionary<string, double>(
-                    current.Inventory, StringComparer.OrdinalIgnoreCase);
-                Save();
+                var previousLast = CopyInventory(state.LastInventory);
+                var previousInitialized = state.LastInventoryInitialized;
+                state.LastInventory = CopyInventory(current.Inventory);
+                state.LastInventoryInitialized = true;
+                try
+                {
+                    Save();
+                }
+                catch
+                {
+                    state.LastInventory = previousLast;
+                    state.LastInventoryInitialized = previousInitialized;
+                    throw;
+                }
+
                 return true;
             }
+        }
+
+        private static Dictionary<string, double> CopyInventory(IDictionary<string, double>? source)
+        {
+            return source == null
+                ? new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, double>(source, StringComparer.OrdinalIgnoreCase);
+        }
+
+        private static void RestoreGains(
+            LessonProgressState state,
+            Dictionary<string, double> lastInventory,
+            Dictionary<string, double> cumulativeGains,
+            bool initialized)
+        {
+            state.LastInventory = lastInventory;
+            state.CumulativeGains = cumulativeGains;
+            state.LastInventoryInitialized = initialized;
         }
 
         public void CompleteLesson(string savePath, string saveName, int lessonId)

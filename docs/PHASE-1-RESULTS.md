@@ -1,6 +1,12 @@
 # Phase 1 — In-Game Test Results
 
-Build: `v0.1.1` (fixes released after Opus 5.5 review; initial `v0.1.0` test evidence retained below). Environment: Proton Experimental, Unity 6000.0.43f1, BepInEx 5.4.23.2.
+Build: `v0.1.2` (follow-up fixes for Opus 5.5 second review). Environment: Proton Experimental, Unity 6000.0.43f1, BepInEx 5.4.23.2.
+
+## Verified (v0.1.2)
+
+- Build/tests: 39/39 unit tests pass including launch-reload gain continuation, legacy `LastInventory` migration, failed gain-save rollback/retry. Plugin builds 0 warnings/0 errors.
+- Installed v0.1.2 and verified startup/log cleanliness and overlay rendering; no EventSystem/input warnings; player `.py` hashes unchanged.
+- Cache and hidden-HUD polling fixes are code/test reviewed; in-game verification is via observed clean logs and UI updates.
 
 ## Verified (v0.1.1)
 
