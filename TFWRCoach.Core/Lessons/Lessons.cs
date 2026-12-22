@@ -193,13 +193,151 @@ namespace TFWRCoach.Core.Lessons
 
         public override GoalResult Evaluate(LessonContext context)
         {
+            if (!context.Current.UnlocksRecognized)
+            {
+                return new GoalResult
+                {
+                    Id = Id,
+                    Label = Label,
+                    Satisfied = false,
+                    Detail = "state unavailable (unlocks not recognized)"
+                };
+            }
+
             var level = context.Current.Unlock(_unlock);
+            var baselineLevel = context.Baseline.Unlock(_unlock);
+            var satisfied = level >= _minLevel;
+            var detail = baselineLevel >= _minLevel
+                ? $"{_unlock}: level {level} / need {_minLevel} (already unlocked at lesson start: {baselineLevel})"
+                : $"{_unlock}: level {baselineLevel} -> {level} / need {_minLevel}";
             return new GoalResult
             {
                 Id = Id,
                 Label = Label,
-                Satisfied = level >= _minLevel,
-                Detail = $"{_unlock}: level {level} / need {_minLevel}"
+                Satisfied = satisfied,
+                Detail = detail
+            };
+        }
+    }
+
+    public sealed class AnyItemDeltaGoal : GoalDefinition
+    {
+        private readonly string[] _items;
+        private readonly double _minDelta;
+
+        public AnyItemDeltaGoal(string id, string label, double minDelta, params string[] items)
+            : base(id, label)
+        {
+            _items = items;
+            _minDelta = minDelta;
+        }
+
+        public override GoalResult Evaluate(LessonContext context)
+        {
+            if (!context.Baseline.InventoryRecognized || !context.Current.InventoryRecognized)
+            {
+                return new GoalResult
+                {
+                    Id = Id,
+                    Label = Label,
+                    Satisfied = false,
+                    Detail = "state unavailable (inventory not recognized)"
+                };
+            }
+
+            var details = new List<string>();
+            var satisfied = false;
+            foreach (var item in _items)
+            {
+                var key = SaveSnapshot.Normalize(item);
+                double gained;
+                if (context.Gains != null)
+                {
+                    gained = LookupGain(context.Gains, key);
+                }
+                else
+                {
+                    gained = context.Current.Item(item) - context.Baseline.Item(item);
+                }
+
+                if (gained >= _minDelta)
+                {
+                    satisfied = true;
+                }
+
+                details.Add($"{item.ToLowerInvariant()} +{gained:0.#}");
+            }
+
+            return new GoalResult
+            {
+                Id = Id,
+                Label = Label,
+                Satisfied = satisfied,
+                Detail = string.Join(", ", details) + $" / need +{_minDelta:0.#} on any"
+            };
+        }
+
+        private static double LookupGain(Dictionary<string, double> gains, string key)
+        {
+            if (gains.TryGetValue(key, out var direct))
+            {
+                return direct;
+            }
+
+            foreach (var pair in gains)
+            {
+                if (string.Equals(SaveSnapshot.Normalize(pair.Key), key, StringComparison.OrdinalIgnoreCase))
+                {
+                    return pair.Value;
+                }
+            }
+
+            return 0d;
+        }
+    }
+
+    public sealed class WorldPositionGoal : GoalDefinition
+    {
+        private readonly CodeCheck _fallback;
+
+        public WorldPositionGoal(string id, string label, CodeCheck fallback)
+            : base(id, label)
+        {
+            _fallback = fallback;
+        }
+
+        public override GoalResult Evaluate(LessonContext context)
+        {
+            var hasBaselineState = context.Baseline.WorldSize.HasValue ||
+                                   context.Baseline.DroneX.HasValue ||
+                                   context.Baseline.DroneY.HasValue;
+            var hasCurrentState = context.Current.WorldSize.HasValue ||
+                                  context.Current.DroneX.HasValue ||
+                                  context.Current.DroneY.HasValue;
+            if (hasBaselineState && hasCurrentState)
+            {
+                var worldChanged = context.Current.WorldSize != context.Baseline.WorldSize;
+                var positionChanged = context.Current.DroneX != context.Baseline.DroneX ||
+                                      context.Current.DroneY != context.Baseline.DroneY;
+                return new GoalResult
+                {
+                    Id = Id,
+                    Label = Label,
+                    Satisfied = worldChanged || positionChanged,
+                    Detail = $"world {context.Baseline.WorldSize?.ToString() ?? "?"} -> " +
+                             $"{context.Current.WorldSize?.ToString() ?? "?"}; " +
+                             $"pos ({context.Baseline.DroneX?.ToString() ?? "?"},{context.Baseline.DroneY?.ToString() ?? "?"}) -> " +
+                             $"({context.Current.DroneX?.ToString() ?? "?"},{context.Current.DroneY?.ToString() ?? "?"})"
+                };
+            }
+
+            var satisfied = _fallback.IsSatisfied(context.Code, context.CodeChangedSinceBaseline);
+            return new GoalResult
+            {
+                Id = Id,
+                Label = Label,
+                Satisfied = satisfied,
+                Detail = "save.json exposes no position/world state; using code fallback: " + _fallback.Describe()
             };
         }
     }

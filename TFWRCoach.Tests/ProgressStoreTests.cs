@@ -163,6 +163,34 @@ public sealed class ProgressStoreTests
     }
 
     [Fact]
+    public void BaselineRoundTripPreservesUnlockRecognition()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            var baseline = new SaveSnapshot { InventoryRecognized = true, UnlocksRecognized = true };
+            baseline.Unlocks["expand"] = 5;
+            store.ActivateLesson("/saves/A", "A", 4, baseline, "hash");
+
+            var reloaded = new ProgressStore(path);
+            var restored = reloaded.GetLesson("/saves/A", "A", 4)!.ToBaselineSnapshot("/saves/A", "A");
+            Assert.True(restored.UnlocksRecognized);
+            Assert.Equal(5, restored.Unlock("expand"));
+
+            var legacy = reloaded.GetLesson("/saves/A", "A", 4)!;
+            legacy.BaselineUnlocksRecognized = false;
+            Assert.True(legacy.ToBaselineSnapshot("/saves/A", "A").UnlocksRecognized);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
     public void ActivatingAnUnfinishedLessonAgainDoesNotResetItsBaseline()
     {
         var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));

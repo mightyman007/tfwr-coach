@@ -18,6 +18,7 @@ namespace TFWRCoach.Core.Progress
             new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
         public Dictionary<string, int> BaselineUnlocks { get; set; } =
             new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        public bool BaselineUnlocksRecognized { get; set; }
         public string BaselineCodeHash { get; set; } = "";
         public int? BaselineWorldSize { get; set; }
         public int? BaselineDroneX { get; set; }
@@ -38,7 +39,8 @@ namespace TFWRCoach.Core.Progress
                 WorldSize = BaselineWorldSize,
                 DroneX = BaselineDroneX,
                 DroneY = BaselineDroneY,
-                InventoryRecognized = BaselineInventoryRecognized
+                InventoryRecognized = BaselineInventoryRecognized,
+                UnlocksRecognized = BaselineUnlocksRecognized || BaselineUnlocks.Count > 0
             };
             foreach (var pair in BaselineInventory)
             {
@@ -182,6 +184,7 @@ namespace TFWRCoach.Core.Progress
                     baseline.Inventory, StringComparer.OrdinalIgnoreCase);
                 state.BaselineUnlocks = new Dictionary<string, int>(
                     baseline.Unlocks, StringComparer.OrdinalIgnoreCase);
+                state.BaselineUnlocksRecognized = baseline.UnlocksRecognized;
                 state.BaselineCodeHash = baselineCodeHash ?? "";
                 state.BaselineWorldSize = baseline.WorldSize;
                 state.BaselineDroneX = baseline.DroneX;

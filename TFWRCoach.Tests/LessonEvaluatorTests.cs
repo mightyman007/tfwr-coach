@@ -106,6 +106,181 @@ public sealed class LessonEvaluatorTests
         Assert.Contains("gained +10", result.Goals.Single(g => g.Id == "state-hay").Detail);
     }
 
+    private static SaveSnapshot SnapshotWithUnlock(string unlock, int level)
+    {
+        var snapshot = new SaveSnapshot { UnlocksRecognized = true, InventoryRecognized = true };
+        if (level > 0)
+        {
+            snapshot.Unlocks[unlock] = level;
+        }
+        return snapshot;
+    }
+
+    [Fact]
+    public void UnlockGoalReportsPreExistingUnlockAsAlreadyUnlocked()
+    {
+        // Precondition.
+        var baseline = SnapshotWithUnlock("expand", 5);
+        var current = SnapshotWithUnlock("expand", 5);
+        var goal = new UnlockGoal("unlock-expand", "Unlock Expand", "expand");
+
+        // Under test.
+        var result = goal.Evaluate(new LessonContext { Baseline = baseline, Current = current });
+
+        // Postcondition.
+        Assert.True(result.Satisfied);
+        Assert.Contains("already unlocked", result.Detail);
+    }
+
+    [Fact]
+    public void UnlockGoalRequiresMinLevelAfterBaseline()
+    {
+        // Precondition.
+        var baseline = SnapshotWithUnlock("expand", 0);
+        var locked = SnapshotWithUnlock("expand", 0);
+        var unlocked = SnapshotWithUnlock("expand", 1);
+        var goal = new UnlockGoal("unlock-expand", "Unlock Expand", "expand");
+
+        // Under test.
+        var failed = goal.Evaluate(new LessonContext { Baseline = baseline, Current = locked });
+        var passed = goal.Evaluate(new LessonContext { Baseline = baseline, Current = unlocked });
+
+        // Postcondition.
+        Assert.False(failed.Satisfied);
+        Assert.True(passed.Satisfied);
+        Assert.Contains("0 -> 1", passed.Detail);
+    }
+
+    [Fact]
+    public void UnlockGoalShowsUnavailableWhenUnlocksUnrecognized()
+    {
+        // Precondition.
+        var snapshot = new SaveSnapshot { UnlocksRecognized = false };
+        var goal = new UnlockGoal("unlock-expand", "Unlock Expand", "expand");
+
+        // Under test.
+        var result = goal.Evaluate(new LessonContext { Baseline = snapshot, Current = snapshot });
+
+        // Postcondition.
+        Assert.False(result.Satisfied);
+        Assert.Contains("unavailable", result.Detail);
+    }
+
+    [Fact]
+    public void UnlockGoalReadsSuffixUnlockNamesFromRealFixture()
+    {
+        // Precondition.
+        var fixture = System.IO.Path.Combine(AppContext.BaseDirectory, "fixtures", "save-real-schema.json");
+        var snapshot = new SaveParser().ParseFile(fixture);
+
+        // Under test.
+        var results = new[]
+        {
+            new UnlockGoal("e", "Expand", "expand").Evaluate(new LessonContext { Baseline = snapshot, Current = snapshot }),
+            new UnlockGoal("p", "Plant", "plant").Evaluate(new LessonContext { Baseline = snapshot, Current = snapshot }),
+            new UnlockGoal("s", "Senses", "senses").Evaluate(new LessonContext { Baseline = snapshot, Current = snapshot }),
+            new UnlockGoal("c", "Carrots", "carrots").Evaluate(new LessonContext { Baseline = snapshot, Current = snapshot }),
+            new UnlockGoal("w", "Watering", "watering").Evaluate(new LessonContext { Baseline = snapshot, Current = snapshot })
+        };
+
+        // Postcondition.
+        Assert.All(results, r => Assert.True(r.Satisfied, r.Detail));
+    }
+
+    [Fact]
+    public void AnyItemDeltaGoalIsSatisfiedByAnyAllowedItemGain()
+    {
+        // Precondition.
+        var baseline = new SaveSnapshot { InventoryRecognized = true };
+        baseline.Inventory["Hay"] = 100;
+        baseline.Inventory["Wood"] = 100;
+        var current = new SaveSnapshot { InventoryRecognized = true };
+        current.Inventory["Hay"] = 100;
+        current.Inventory["Wood"] = 104;
+        var goal = new AnyItemDeltaGoal("harvest", "Harvest something", 1, "Hay", "Wood", "Carrot");
+        var context = new LessonContext
+        {
+            Baseline = baseline,
+            Current = current,
+            Gains = new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase)
+            {
+                ["hay"] = 0,
+                ["wood"] = 4
+            }
+        };
+
+        // Under test.
+        var result = goal.Evaluate(context);
+
+        // Postcondition.
+        Assert.True(result.Satisfied);
+        Assert.Contains("wood", result.Detail);
+    }
+
+    [Fact]
+    public void AnyItemDeltaGoalIgnoresPreExistingStock()
+    {
+        // Precondition.
+        var baseline = new SaveSnapshot { InventoryRecognized = true };
+        baseline.Inventory["Hay"] = 1000;
+        var current = new SaveSnapshot { InventoryRecognized = true };
+        current.Inventory["Hay"] = 1000;
+        var goal = new AnyItemDeltaGoal("harvest", "Harvest something", 1, "Hay", "Wood");
+        var context = new LessonContext
+        {
+            Baseline = baseline,
+            Current = current,
+            Gains = new Dictionary<string, double>(System.StringComparer.OrdinalIgnoreCase)
+        };
+
+        // Under test.
+        var result = goal.Evaluate(context);
+
+        // Postcondition.
+        Assert.False(result.Satisfied);
+    }
+
+    [Fact]
+    public void WorldPositionGoalFallsBackToCodeWhenStateMissing()
+    {
+        // Precondition.
+        var goal = new WorldPositionGoal(
+            "world",
+            "Measure the world or position",
+            CodeCheck.Any(CodeCheck.Call("get_world_size"), CodeCheck.Call("get_pos_x"), CodeCheck.Call("get_pos_y")));
+        var context = Context(0, 1000, "while steps < get_world_size():\n    move(North)\n");
+        context.Baseline.WorldSize = null;
+        context.Current.WorldSize = null;
+
+        // Under test.
+        var result = goal.Evaluate(context);
+
+        // Postcondition.
+        Assert.True(result.Satisfied);
+        Assert.Contains("fallback", result.Detail, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void WorldPositionGoalUsesStateWhenAvailable()
+    {
+        // Precondition.
+        var goal = new WorldPositionGoal("world", "World size or position changed", CodeCheck.Call("get_world_size"));
+        var context = Context(0, 1000, "get_world_size()\n");
+        context.Baseline.WorldSize = 5;
+        context.Baseline.DroneX = 0;
+        context.Baseline.DroneY = 0;
+        context.Current.WorldSize = 7;
+        context.Current.DroneX = 0;
+        context.Current.DroneY = 0;
+
+        // Under test.
+        var result = goal.Evaluate(context);
+
+        // Postcondition.
+        Assert.True(result.Satisfied);
+        Assert.Contains("world", result.Detail);
+    }
+
     [Fact]
     public void CatalogHasUniqueLessons()
     {
