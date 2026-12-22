@@ -1,8 +1,19 @@
 # Phase 2 — In-Game Test Results
 
-Build: `v0.2.0` (lessons 4–7). Environment: Proton Experimental, Unity 6000.0.43f1, BepInEx 5.4.23.2.
+Build: `v0.2.1` (Phase 2 review fixes; initial `v0.2.0` evidence retained below). Environment: Proton Experimental, Unity 6000.0.43f1, BepInEx 5.4.23.2.
 
-## Verified
+## Verified (v0.2.1)
+
+- Unit tests: 69/69 passing. Plugin Release build: 0 warnings, 0 errors.
+- Code checks now show matched locations in the HUD:
+  - Lesson 4: `move(North/East/South/West)` shows `(f1.py:5, f1.py:7, f1.py:10, +9 more)`.
+  - Lesson 6: `if` shows `(main.py:2)`; missing `can_harvest()` / `get_entity_type()` show `(not found)`.
+  - Lesson 7: `till()` shows `(f1.py:3, f1.py:8, f1.py:12, +3 more)`, `plant(Entities.Carrot)` shows `(f1.py:9)`, and the water check shows `(main.py:5, main.py:3)`.
+- Case-sensitive constants and baseline-unlock-unavailable detail covered by tests (`move(north)` / `plant(entities.carrot)` rejected; unrecognized baseline unlocks don't show `0 -> N`).
+- Layout still fits with added locations and hints open on lessons 4, 6, and 7.
+- Installed DLL hashes match the clean release build; logs clean; player `.py` files unchanged.
+
+## Verified (v0.2.0)
 
 - Unit tests: 65/65 passing. Plugin Release build: 0 warnings, 0 errors.
 - Lesson 4 in-game: shows 2/3 goals on the existing save — Expand already unlocked and `move(North/East/South/West)` detected, but the world/position goal stays pending because `save.json` exposes no position/world state and the code has not changed since activation. The HUD states the fallback explicitly.
