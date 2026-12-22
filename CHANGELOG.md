@@ -5,7 +5,7 @@
 - Coach buttons no longer keep keyboard focus/navigation: Enter, Space, and arrow keys cannot re-trigger the last clicked button (including confirming Reset progress).
 - Re-clicking the current lesson row no longer resets its gains window.
 - F6 hints toggle is ignored while the tree is open; tree header shows session errors; footer changes to `F10 back` in tree view.
-- Removed unused import and clarified the UI initialization log line.
+- Clarified the UI initialization log line.
 - Tests: 104 passing.
 
 ## 1.1.0 — interactive Lesson Tree
