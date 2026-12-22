@@ -95,6 +95,19 @@ public sealed class CodeScannerTests
     }
 
     [Fact]
+    public void ListsAfterInAndReturnAreStillListLiterals()
+    {
+        foreach (var code in new[] { "for x in [1, 2]:\n    pass\n", "def f():\n    return [1, 2]\n" })
+        {
+            var report = new CodeReport();
+            var file = new CodeFileReport { FileName = "main.py", Text = "" };
+            file.Tokens.AddRange(CodeScanner.Tokenize(code));
+            report.Files.Add(file);
+            Assert.True(report.HasListLiteral());
+        }
+    }
+
+    [Fact]
     public void FunctionDefinitionIsNotACall()
     {
         var report = new CodeReport();

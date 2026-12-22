@@ -87,12 +87,19 @@ namespace TFWRCoach.Core.Code
                     }
 
                     var previous = tokens[i - 1];
-                    var isIndexing = previous.Kind == CodeTokenKind.Identifier ||
-                                     previous.Kind == CodeTokenKind.Number ||
-                                     previous.Kind == CodeTokenKind.String ||
-                                     previous.Text == ")" ||
-                                     previous.Text == "]" ||
-                                     previous.Text == "}";
+                    var wordBefore = previous.Kind == CodeTokenKind.Identifier ? previous.Text : "";
+                    var keywordBefore = wordBefore == "in" || wordBefore == "return" ||
+                                        wordBefore == "if" || wordBefore == "elif" ||
+                                        wordBefore == "while" || wordBefore == "for" ||
+                                        wordBefore == "and" || wordBefore == "or" ||
+                                        wordBefore == "not" || wordBefore == "else";
+                    var isIndexing = !keywordBefore && (
+                        previous.Kind == CodeTokenKind.Identifier ||
+                        previous.Kind == CodeTokenKind.Number ||
+                        previous.Kind == CodeTokenKind.String ||
+                        previous.Text == ")" ||
+                        previous.Text == "]" ||
+                        previous.Text == "}");
                     if (!isIndexing)
                     {
                         return true;

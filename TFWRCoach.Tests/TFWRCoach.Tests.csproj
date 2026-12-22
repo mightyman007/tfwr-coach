@@ -24,4 +24,8 @@
     <ProjectReference Include="..\TFWRCoach.Core\TFWRCoach.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="fixtures\**\*" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

@@ -30,10 +30,11 @@ Phase 1 adds the real lesson card, code checks, per-save progress, and lessons 1
    - `doorstop_config.ini`
    - `BepInEx/`
 3. Copy the release's `BepInEx/plugins/TFWRCoach/` folder into the game's `BepInEx/plugins/`.
-4. If the overlay does not appear, set the Steam launch options:
+4. Set the Steam launch options for the game (required on the tested Proton setup):
    ```
    WINEDLLOVERRIDES="winhttp=n,b" %command%
    ```
+   Without this override Proton does not load BepInEx's `winhttp.dll`. See `INSTALL-PROTON.md`.
 5. Launch the game. Press `F8` to toggle the coach.
 6. Logs: `BepInEx/LogOutput.log` in the game folder.
 

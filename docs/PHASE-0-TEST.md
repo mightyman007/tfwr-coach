@@ -17,8 +17,9 @@ This is the discovery build. The goal is to prove the plugin loads under Proton 
    - `TFWRCoach.Core.dll`
    - `Newtonsoft.Json.dll`
 3. Launch the game. Press `F8` if the panel is not visible.
-4. If nothing appears, close the game and try the Steam launch option:
+4. Steam launch options are required on the tested Proton setup:
    `WINEDLLOVERRIDES="winhttp=n,b" %command%`
+   Without this, BepInEx is not loaded and no log is created.
 
 ## What to verify in-game
 

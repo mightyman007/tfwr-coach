@@ -152,11 +152,6 @@ namespace TFWRCoach.Plugin
                 return;
             }
 
-            if (Event.current != null && Event.current.type == EventType.MouseDown)
-            {
-                _log?.LogInfo("Overlay MouseDown gui=" + Event.current.mousePosition + " input=" + Input.mousePosition);
-            }
-
             var scale = Mathf.Clamp(_config.Scale.Value, 0.75f, 1.5f);
             var previousMatrix = GUI.matrix;
             GUI.matrix = Matrix4x4.TRS(Vector3.zero, Quaternion.identity, new Vector3(scale, scale, 1f));
@@ -211,7 +206,6 @@ namespace TFWRCoach.Plugin
             GUILayout.BeginHorizontal();
             if (GUILayout.Button("Refresh", GUILayout.Height(24)))
             {
-                _log?.LogInfo("Refresh clicked");
                 _discovery = SaveLocator.Discover();
                 _status = "Refreshed.";
                 _log?.LogInfo(_discovery.ToLogString());
@@ -219,14 +213,12 @@ namespace TFWRCoach.Plugin
 
             if (GUILayout.Button("Copy diagnostics", GUILayout.Height(24)))
             {
-                _log?.LogInfo("Copy clicked");
                 GUIUtility.systemCopyBuffer = BuildDiagnostics();
                 _status = "Diagnostics copied to clipboard.";
             }
 
             if (GUILayout.Button("Hide", GUILayout.Height(24)))
             {
-                _log?.LogInfo("Hide clicked");
                 _visible = false;
             }
 

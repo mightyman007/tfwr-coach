@@ -135,6 +135,29 @@ public sealed class SaveParserTests
     }
 
     [Fact]
+    public void UnlockListKeepsHighestLevelForDuplicateName()
+    {
+        var snapshot = _parser.Parse("""
+        { "unlocks": ["carrots_4", "carrots"], "items": { "serializeList": [] } }
+        """, "/tmp/save.json", "Save0");
+
+        Assert.Equal(4, snapshot.Unlock("Carrots"));
+    }
+
+    [Fact]
+    public void ParsesRealSchemaFixture()
+    {
+        var fixture = Path.Combine(AppContext.BaseDirectory, "fixtures", "save-real-schema.json");
+        var snapshot = _parser.ParseFile(fixture);
+
+        Assert.True(snapshot.InventoryRecognized);
+        Assert.True(snapshot.UnlocksRecognized);
+        Assert.Equal(70810, snapshot.Item("Hay"));
+        Assert.Equal(4, snapshot.Unlock("Carrots"));
+        Assert.Equal(5, snapshot.Unlock("Speed"));
+    }
+
+    [Fact]
     public void ItemDeltaUsesBaseline()
     {
         var baseline = new SaveSnapshot();

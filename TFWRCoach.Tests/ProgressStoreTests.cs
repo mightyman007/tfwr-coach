@@ -1,5 +1,7 @@
 using System;
 using System.IO;
+using TFWRCoach.Core.Code;
+using TFWRCoach.Core.Lessons;
 using TFWRCoach.Core.Progress;
 using TFWRCoach.Core.Save;
 using Xunit;
@@ -119,6 +121,67 @@ public sealed class ProgressStoreTests
             Assert.False(state.Completed);
             Assert.Equal(42, state.ToBaselineSnapshot("/saves/A", "A").Item("Hay"));
             Assert.Equal("new-hash", state.BaselineCodeHash);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void BaselineRoundTripPreservesInventoryRecognition()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            var baseline = new SaveSnapshot { InventoryRecognized = true };
+            baseline.Inventory["Hay"] = 5;
+            store.ActivateLesson("/saves/A", "A", 1, baseline, "hash");
+
+            var reloaded = new ProgressStore(path);
+            var restored = reloaded.GetLesson("/saves/A", "A", 1)!.ToBaselineSnapshot("/saves/A", "A");
+            Assert.True(restored.InventoryRecognized);
+
+            var current = new SaveSnapshot { InventoryRecognized = true };
+            current.Inventory["Hay"] = 15;
+            var report = new CodeReport();
+            var file = new CodeFileReport { FileName = "main.py" };
+            file.Tokens.AddRange(CodeScanner.Tokenize("harvest()\n"));
+            report.Files.Add(file);
+            var evaluation = new LessonEvaluator().Evaluate(
+                LessonCatalog.Get(1)!,
+                new LessonContext { Baseline = restored, Current = current, Code = report, CodeChangedSinceBaseline = true });
+            Assert.True(evaluation.Complete);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void ActivatingAnUnfinishedLessonAgainDoesNotResetItsBaseline()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "tfwr-coach-progress-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var path = Path.Combine(dir, "progress.json");
+        try
+        {
+            var store = new ProgressStore(path);
+            var first = new SaveSnapshot { InventoryRecognized = true };
+            first.Inventory["Hay"] = 5;
+            store.ActivateLesson("/saves/A", "A", 1, first, "hash");
+
+            var second = new SaveSnapshot { InventoryRecognized = true };
+            second.Inventory["Hay"] = 50;
+            store.ActivateLesson("/saves/A", "A", 1, second, "hash2");
+
+            var state = store.GetLesson("/saves/A", "A", 1)!;
+            Assert.Equal(5, state.ToBaselineSnapshot("/saves/A", "A").Item("Hay"));
+            Assert.Equal("hash", state.BaselineCodeHash);
         }
         finally
         {

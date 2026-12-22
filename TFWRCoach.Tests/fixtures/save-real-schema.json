@@ -1,0 +1,28 @@
+{
+  "items": {
+    "serializeList": [
+      { "name": "hay", "nr": 70810.0 },
+      { "name": "wood", "nr": 31537.0 },
+      { "name": "carrot", "nr": 9.0 },
+      { "name": "pumpkin", "nr": 542.0 },
+      { "name": "water", "nr": 3861.0 },
+      { "name": "fertilizer", "nr": 904.0 }
+    ]
+  },
+  "dockedFiles": [],
+  "minimizedFiles": ["main"],
+  "openFilePositions": [],
+  "openFileScrollPositions": [],
+  "openFileSizes": [],
+  "openDocPages": [],
+  "unlocks": [
+    "grass_5", "soil", "harvest", "pass", "do_a_flip", "pet_the_piggy",
+    "grassland", "hay", "straw_hat", "tap", "stats", "comments", "true",
+    "false", "loops", "speed_5", "traffic_cone", "north", "south", "east",
+    "west", "entities", "plant", "hats", "unlocks", "debug", "operators",
+    "carrots_4", "items", "watering_4", "trees_5", "tree_hat", "carrot_hat",
+    "pumpkins_3", "fertilizer_2", "sunflowers", "senses", "none", "grounds",
+    "variables", "functions", "import", "pumpkin_hat", "expand_5"
+  ],
+  "version": 3
+}

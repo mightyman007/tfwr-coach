@@ -22,6 +22,7 @@ namespace TFWRCoach.Core.Progress
         public int? BaselineWorldSize { get; set; }
         public int? BaselineDroneX { get; set; }
         public int? BaselineDroneY { get; set; }
+        public bool BaselineInventoryRecognized { get; set; }
 
         public SaveSnapshot ToBaselineSnapshot(string savePath, string saveName)
         {
@@ -31,7 +32,8 @@ namespace TFWRCoach.Core.Progress
                 SaveName = saveName,
                 WorldSize = BaselineWorldSize,
                 DroneX = BaselineDroneX,
-                DroneY = BaselineDroneY
+                DroneY = BaselineDroneY,
+                InventoryRecognized = BaselineInventoryRecognized
             };
             foreach (var pair in BaselineInventory)
             {
@@ -124,15 +126,12 @@ namespace TFWRCoach.Core.Progress
                 var save = GetSave(savePath, saveName);
                 if (save.Lessons.TryGetValue(lessonId, out var existing))
                 {
-                    if (existing.Completed && !force)
+                    if (!force)
                     {
                         return existing;
                     }
 
-                    if (force)
-                    {
-                        save.Lessons.Remove(lessonId);
-                    }
+                    save.Lessons.Remove(lessonId);
                 }
 
                 var state = new LessonProgressState
@@ -149,6 +148,7 @@ namespace TFWRCoach.Core.Progress
                 state.BaselineWorldSize = baseline.WorldSize;
                 state.BaselineDroneX = baseline.DroneX;
                 state.BaselineDroneY = baseline.DroneY;
+                state.BaselineInventoryRecognized = baseline.InventoryRecognized;
                 Save();
                 return state;
             }

@@ -305,7 +305,11 @@ namespace TFWRCoach.Core.Save
                 finalLevel = suffixLevel;
             }
 
-            target[SaveSnapshot.Normalize(name)] = finalLevel;
+            var key = SaveSnapshot.Normalize(name);
+            if (!target.TryGetValue(key, out var existing) || finalLevel > existing)
+            {
+                target[key] = finalLevel;
+            }
         }
 
         private static void ReadTiles(JObject root, SaveSnapshot snapshot)
